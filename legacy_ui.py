@@ -260,21 +260,27 @@ class App(tk.Tk):
                 p=mapping[path]; p.update(use=True,view=view); rows.append(p)
             self.photos=rows+[p for p in self.photos if not p['use']]; self.refresh(); self.status.set(f'{len(rows)} photos selected. Review labels and order before export.')
         self.run_job('Assessing photos…',lambda:choose_ai(paths,key,model,product) if ai else choose_local(paths),done)
-    def batch_signature(self):
+    def batch_signature(self,include_logo=True,all_images=False):
         s=self.get_settings()
-        rows=[(p['path'],p['view'],Path(p['path']).stat().st_mtime_ns,Path(p['path']).stat().st_size) for p in self.photos if p['use']]
-        return json.dumps([self.name.get(),asdict(s),rows,Path(s.logo_path).stat().st_mtime_ns],sort_keys=True)
-    def export(self):
+        photos=self.photos if all_images else [p for p in self.photos if p['use']]
+        rows=[(p['path'],p['view'],Path(p['path']).stat().st_mtime_ns,Path(p['path']).stat().st_size) for p in photos]
+        logo=Path(s.logo_path);stamp=(logo.stat().st_mtime_ns,logo.stat().st_size) if logo.is_file() else None
+        return json.dumps([self.name.get(),asdict(s),rows,stamp,include_logo,all_images],sort_keys=True)
+    def export_without_logo(self):self.export(False)
+    def export_all_with_logo(self):self.export(True,True)
+    def export_all_without_logo(self):self.export(False,True)
+    def export(self,include_logo=True,all_images=False):
         if self.busy:return
         try:
-            settings=self.get_settings(); rows=[(p['path'],p['view']) for p in self.photos if p['use']]
-            if not 1<=len(rows)<=5:raise ValueError('Select one to five photos first.')
+            settings=self.get_settings(); photos=self.photos if all_images else [p for p in self.photos if p['use']];rows=[(p['path'],p['view']) for p in photos]
+            if not rows:raise ValueError('Add photos first.' if all_images else 'Select one to five photos first.')
+            if not all_images and len(rows)>5:raise ValueError('Select no more than five photos, or use Export all.')
             if not settings.output_dir:raise ValueError('Choose an export folder first.')
-            signature=self.batch_signature(); product=self.name.get()
+            signature=self.batch_signature(include_logo,all_images); product=self.name.get()
         except Exception as e:messagebox.showerror('Export',str(e)); return
         def done(images):
-            self.exports=images; self.export_signature=signature; self.status.set(f'Exported {len(images)} photos. Largest: {max(i["bytes"] for i in images)/1e6:.2f} MB. Ready for upload.')
-        self.run_job('Adding logo and exporting…',lambda:export_batch(rows,product,settings),done)
+            self.exports=images; self.export_signature=signature; self.export_includes_logo=include_logo;self.export_all_images=all_images;self.status.set(f'Exported {len(images)} photos without a logo. Ready for upload.' if not include_logo else f'Exported {len(images)} photos with logo. Ready for upload.')
+        self.run_job('Exporting all photos' if all_images else 'Exporting selected photos',lambda:export_batch(rows,product,settings,include_logo),done)
     def generate_token(self):
         shop=self.vars['shop'].get(); cid=self.client_id.get(); secret=self.client_secret.get()
         def done(token):
@@ -301,7 +307,7 @@ class App(tk.Tk):
         try:
             client=self.client()
             if not self.product or self.product['shop']!=client.shop:raise ValueError('Search and select a Shopify product in Connections first.')
-            if not self.exports or self.batch_signature()!=self.export_signature:raise ValueError('Export this batch again: settings, photos or names changed.')
+            if not self.exports or self.batch_signature(getattr(self,'export_includes_logo',True),getattr(self,'export_all_images',False))!=self.export_signature:raise ValueError('Export this batch again: settings, photos or names changed.')
             pid=self.product['id']; images=list(self.exports)
         except Exception as e:messagebox.showerror('Upload',str(e));return
         if not messagebox.askyesno('Approve upload',f'Upload {len(images)} images to:\n{self.product["title"]}\n{client.shop}\n\nThe first selected image becomes the main image.\nExisting photos stay after this new batch. Continue?'):return

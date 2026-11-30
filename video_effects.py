@@ -180,7 +180,7 @@ def process_primary(clip,s,progress=lambda text:None):
         if s.axis_reference>=clip.count:raise ValueError('Reference frame is outside this clip.')
         if s.axis_strategy!='legacy':
             from advanced_axis import AxisTracker
-            refgen=ffmpeg.read_frames(clip.path,pix_fmt='rgb24',output_params=['-vf',f'fps={clip.fps:.8f},select=eq(n\\,{s.axis_reference}),scale={tracking_size[0]}:{tracking_size[1]}','-vsync','0','-frames:v','1','-an']);next(refgen)
+            refgen=ffmpeg.read_frames(clip.path,pix_fmt='rgb24',output_params=['-vf',f'fps={clip.fps:.8f},select=eq(n\\,{s.axis_reference}),scale={tracking_size[0]}:{tracking_size[1]}','-fps_mode','passthrough','-frames:v','1','-an']);next(refgen)
             try:reference=np.frombuffer(next(refgen),np.uint8).reshape(tracking_size[1],tracking_size[0],3)
             finally:refgen.close()
             tracker=AxisTracker(reference,s)

@@ -15,6 +15,8 @@ Read **WHATS_NEW_v6.md** for robust multi-band tracking, captured reference geom
 
 Read **WHATS_NEW_v5.2.md** for the second pass on completed first-pass footage, residual-jitter controls and pass comparison. Read **WHATS_NEW_v5.1.md** for precision shaft lock, the supplied MVI_5090 settings and before/after video. Read **WHATS_NEW_v5.md** for the shared photo/video colour editor, presets and automatic importable settings sidecars. Read **WHATS_NEW_v4.md** for stabilization, Smart Aim Mask and video background masking/transparent export. Read **WHATS_NEW_v3.md** for the numbered workflow, aspect-locked crop handles and the new video-loop editor. **WHATS_NEW_v2.md** covers naming blocks, pixel logo coordinates, transparent-background removal and cached previews.
 
+Colour Studio now includes a **Background** tab. Enable smart router-bit detection, choose **Quality AI** (BiRefNet), **Fast AI**, or the offline fallback, then set a solid background colour such as `#FFFFFF`. Quality AI downloads its local model the first time it is used; it does not upload photos. Tune mask threshold, grow/shrink and edge softness while watching the preview. Use **Apply to all images** to apply that background to every exported photo in the batch. **Apply & save defaults** keeps the smart treatment limited to the mainshot.
+
 ### Typical batch
 
 1. **Add edited photos** or **Add folder** for one product.
@@ -32,7 +34,7 @@ Read **WHATS_NEW_v5.2.md** for the second pass on completed first-pass footage, 
 
 Choose **step 6 → Preview px** (360/540/720/1080) for lower-resolution, cached previews. Export quality is independent. JPEG quality starts at 92 and the default size target is below 2 MB. If quality compression is insufficient, output dimensions decrease. PNG preserves transparency; other-image JPEG exports flatten onto white. Square white padding applies only to other images.
 
-Exports go into a new batch subfolder. `manifest.json` contains names, alt text, local source paths, dimensions, byte counts and checksums; remove the manifest before publicly sharing a folder if those local paths should stay private. It contains no tokens or client secrets.
+Exports go directly into the selected export folder. Per-image colour sidecars and the export manifest are stored in its `edit settings` subfolder, keeping the ready-to-upload media together. The manifest contains names, alt text, local source paths, dimensions, byte counts and checksums; remove it before publicly sharing a folder if those local paths should stay private. It contains no tokens or client secrets.
 
 ## Shopify setup
 
@@ -72,7 +74,7 @@ Very slow copying can defeat stability detection. Remove and manually re-add any
 
 Photos: JPEG, PNG, TIFF, WebP, BMP. Export HEIC/RAW to one of these formats first. Logos: transparent PNG recommended; SVG/PDF logos must be converted to PNG first.
 
-White removal is local, edge-connected white keying, not semantic segmentation. It preserves enclosed highlights and existing transparency but cannot guarantee perfect edges on white/polished metal, complex backgrounds or enclosed white holes. Inspect the mainshot on the checkerboard and adjust threshold/feather before upload. Original photographs are preserved. Full exports apply orientation and sRGB conversion; previews use approximate colour for speed.
+White removal is local, edge-connected white keying, not semantic segmentation. It preserves enclosed highlights and existing transparency but cannot guarantee perfect edges on white/polished metal, complex backgrounds or enclosed white holes. The Colour Studio's smart subject mode uses a local AI segmentation model when available, with OpenCV foreground segmentation as an offline fallback, then composites the detected router bit onto the requested solid colour. Use the mask controls and inspect the preview before upload. Original photographs are preserved. Full exports apply orientation and sRGB conversion; previews use approximate colour for speed.
 
 ## Validation and troubleshooting
 

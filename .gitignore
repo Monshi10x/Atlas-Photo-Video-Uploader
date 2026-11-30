@@ -1,0 +1,19 @@
+# Python virtual environment (recreate with: python -m venv .venv && .venv\Scripts\pip install -r requirements.txt)
+.venv/
+venv/
+env/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Build output (BUILD_EXE.bat / PyInstaller)
+build/
+dist/
+*.spec
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

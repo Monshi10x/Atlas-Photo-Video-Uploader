@@ -32,7 +32,7 @@ def export_colour_loop(clip,start,end,destination,recipe,crop=None,edge=1080,log
  with tempfile.TemporaryDirectory(prefix='atlas-colour-export-') as tmp:
   path=Path(tmp)/('render'+ext)
   vf=f'fps={clip.fps:.8f},trim=start_frame={start}:end_frame={end},setpts=PTS-STARTPTS,crop={cw}:{ch}:{x}:{y}:exact=1,scale={ow}:{oh}'
-  reader=ffmpeg.read_frames(clip.path,pix_fmt='rgba',bits_per_pixel=32,output_params=['-vf',vf,'-vsync','0','-an']);next(reader)
+  reader=ffmpeg.read_frames(clip.path,pix_fmt='rgba',bits_per_pixel=32,output_params=['-vf',vf,'-fps_mode','passthrough','-an']);next(reader)
   writer=ffmpeg.write_frames(str(path),(ow,oh),pix_fmt_in='rgba',pix_fmt_out='yuva444p10le' if transparent else 'yuv420p',fps=clip.fps,codec='prores_ks' if transparent else 'libx264',macro_block_size=1,output_params=['-profile:v','4','-alpha_bits','16'] if transparent else ['-crf','18','-movflags','+faststart']);writer.send(None)
   actual=0
   try:

@@ -68,7 +68,7 @@ def second_pass_clip(first,s,progress=lambda text:None):
     # Decode the completed first-pass file at its rendered resolution. No
     # original transforms, background masks, crops or grade are rerun.
     def reader():
-        gen=ffmpeg.read_frames(str(source),pix_fmt='rgba',bits_per_pixel=32,output_params=['-vsync','0','-an']);next(gen);return gen
+        gen=ffmpeg.read_frames(str(source),pix_fmt='rgba',bits_per_pixel=32,output_params=['-fps_mode','passthrough','-an']);next(gen);return gen
     tracker=None
     if s.axis_strategy!='legacy':
         from advanced_axis import AxisTracker

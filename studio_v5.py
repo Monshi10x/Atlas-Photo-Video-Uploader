@@ -11,6 +11,7 @@ class App(V4):
   ttk.Label(strip,text='Shared recipe • presets import/export • settings saved beside every export',foreground='#aaaaaa').pack(side='left',padx=14)
   ttk.Button(self.video.toolbar,text='Colour Studio',command=lambda:self.edit_colour('video')).pack(side='right',padx=5)
   self.vars['colour_json'].trace_add('write',lambda *a:self.schedule_preview())
+  for key in ('background_mode','background_colour','background_apply_all','background_engine','background_threshold','background_grow','background_edge_softness','background_mainshot_trim'):self.vars[key].trace_add('write',lambda *a:self.schedule_preview())
   self.colour_editor=None
  def edit_colour(self,source):
   if self.busy:return

@@ -334,12 +334,13 @@ class App(BaseApp):
             x=0 if anchor.endswith('l') else w-lw if anchor.endswith('r') else (w-lw)//2;y=0 if anchor.startswith('t') else h-lh if anchor.startswith('b') else (h-lh)//2
             self.vars['logo_x'].set(str(x));self.vars['logo_y'].set(str(y));self.preview()
         except Exception as e:self.status.set(str(e))
-    def batch_signature(self):
+    def batch_signature(self,include_logo=True,all_images=False):
         s=self.get_settings()
-        rows=[(p['path'],p['view'],Path(p['path']).stat().st_mtime_ns,Path(p['path']).stat().st_size) for p in self.photos if p['use']]
+        photos=self.photos if all_images else [p for p in self.photos if p['use']]
+        rows=[(p['path'],p['view'],Path(p['path']).stat().st_mtime_ns,Path(p['path']).stat().st_size) for p in photos]
         logo=Path(s.logo_path)
         stamp=(logo.stat().st_mtime_ns,logo.stat().st_size) if logo.is_file() else None
-        return json.dumps([self.name.get(),asdict(s),rows,stamp],sort_keys=True)
+        return json.dumps([self.name.get(),asdict(s),rows,stamp,include_logo,all_images],sort_keys=True)
     def close(self):
         if self.busy:messagebox.showinfo('Operation running','Wait for the current operation to finish.');return
         self.save_domain();self.preview_id+=1;self.pool.shutdown(wait=False,cancel_futures=True)

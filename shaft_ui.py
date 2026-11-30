@@ -90,7 +90,7 @@ class ShaftDialog(tk.Toplevel):
             if not 0<=i<self.clip.count:raise ValueError('Frame is outside the clip.')
             # Decode source pixels rather than the 256 px navigation proxy.
             ratio=min(1,1080/max(self.clip.size));w,h=(max(2,round(v*ratio)) for v in self.clip.size)
-            reader=ffmpeg.read_frames(self.clip.path,pix_fmt='rgb24',output_params=['-vf',f'fps={self.clip.fps:.8f},select=eq(n\\,{i}),scale={w}:{h}','-vsync','0','-frames:v','1','-an']);next(reader)
+            reader=ffmpeg.read_frames(self.clip.path,pix_fmt='rgb24',output_params=['-vf',f'fps={self.clip.fps:.8f},select=eq(n\\,{i}),scale={w}:{h}','-fps_mode','passthrough','-frames:v','1','-an']);next(reader)
             try:self.rgb=np.frombuffer(next(reader),np.uint8).reshape(h,w,3).copy()
             finally:reader.close()
             self.draw()

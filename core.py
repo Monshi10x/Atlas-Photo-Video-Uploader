@@ -6,7 +6,8 @@ from dataclasses import dataclass, asdict, replace
 from functools import lru_cache
 from scipy import ndimage
 import numpy as np
-from PIL import Image, ImageOps, ImageCms, ImageFile
+import cv2
+from PIL import Image, ImageOps, ImageCms, ImageFile, ImageColor
 
 SUPPORTED = {'.jpg', '.jpeg', '.png', '.webp', '.tif', '.tiff', '.bmp'}
 @dataclass
@@ -34,6 +35,14 @@ class Settings:
     main_logo: str = 'No'
     crop_aspect: str = '1:1'
     colour_json: str = '{}'
+    background_mode: str = 'white_key'
+    background_colour: str = '#FFFFFF'
+    background_apply_all: str = 'No'
+    background_engine: str = 'ai_quality'
+    background_threshold: int = 128
+    background_grow: int = 0
+    background_edge_softness: int = 8
+    background_mainshot_trim: int = 1
     separator: str = ' - ' 
     def validate(self, require_logo=True):
         for name in ('logo_width', 'logo_opacity', 'logo_x', 'logo_y'):
@@ -47,6 +56,15 @@ class Settings:
         if not 240 <= int(self.preview_edge) <= 1080: raise ValueError('Preview edge must be 240–1080 px.')
         if not 180 <= int(self.white_threshold) <= 254: raise ValueError('White threshold must be 180–254.')
         if not 1 <= int(self.white_feather) <= 50: raise ValueError('White feather must be 1–50.')
+        if self.background_mode not in ('white_key', 'smart_subject'): raise ValueError('Choose white key or smart subject background removal.')
+        try: ImageColor.getrgb(self.background_colour)
+        except ValueError: raise ValueError('Background colour must be a CSS colour name or #RRGGBB value.') from None
+        if self.background_apply_all not in ('No','Yes'): raise ValueError('Background apply-to-all must be Yes or No.')
+        if self.background_engine not in ('ai_quality','ai_fast','grabcut'): raise ValueError('Choose a supported background detection engine.')
+        if not 0 <= int(self.background_threshold) <= 255: raise ValueError('Mask threshold must be 0–255.')
+        if not -20 <= int(self.background_grow) <= 20: raise ValueError('Mask grow/shrink must be -20–20 px.')
+        if not 0 <= int(self.background_edge_softness) <= 50: raise ValueError('Mask edge softness must be 0–50 px.')
+        if not 0 <= int(self.background_mainshot_trim) <= 10: raise ValueError('Mainshot edge trim must be 0–10 px.')
         from colour import validate as validate_colour
         validate_colour(self.colour_json)
         for blocks in (self.filename_blocks,self.alt_blocks): parse_blocks(blocks)
@@ -121,6 +139,75 @@ def remove_white(im, threshold=235, feather=15):
     arr[:,:,:3]=rgb.astype(np.uint8);arr[:,:,3]=(arr[:,:,3]*a).astype(np.uint8)
     return Image.fromarray(arr)
 
+@lru_cache(maxsize=2)
+def _rembg_session(model):
+    """Cache the ONNX session: creating it for every batch image is expensive."""
+    try:
+        from rembg import new_session
+    except ImportError as error:
+        raise RuntimeError('AI background removal is not installed. Run START.bat to install the updated requirements.') from error
+    return new_session(model)
+
+def _ai_background_mask(im, engine):
+    """Return an AI alpha matte, with a quality and a smaller faster model."""
+    model={'ai_quality':'birefnet-general','ai_fast':'isnet-general-use'}[engine]
+    try:
+        from rembg import remove
+        mask=remove(im.convert('RGB'),session=_rembg_session(model),only_mask=True)
+    except Exception as error:
+        raise RuntimeError(f'AI background model ({model}) could not run: {error}') from error
+    if isinstance(mask,bytes): mask=Image.open(io.BytesIO(mask))
+    return np.asarray(mask.convert('L'))
+
+def _refine_mask(mask, threshold, grow, edge_softness):
+    """Apply predictable post-processing controls to either AI or GrabCut masks."""
+    matte=(np.asarray(mask)>=int(threshold)).astype(np.uint8)*255
+    amount=int(grow)
+    if amount:
+        kernel=np.ones((amount*2+1,amount*2+1),np.uint8) if amount>0 else np.ones((-amount*2+1,-amount*2+1),np.uint8)
+        matte=cv2.dilate(matte,kernel) if amount>0 else cv2.erode(matte,kernel)
+    if edge_softness: matte=cv2.GaussianBlur(matte,(0,0),max(.35,float(edge_softness)/3))
+    return matte
+
+def decontaminate_white_matte(im):
+    """Remove a white photographic matte from semi-transparent cutout edges."""
+    rgba=np.asarray(im.convert('RGBA')).copy();alpha=rgba[:,:,3].astype(np.float32)/255
+    edge=(alpha>0)&(alpha<1)
+    if np.any(edge):
+        rgba_rgb=rgba[:,:,:3].astype(np.float32)
+        rgba_rgb[edge]=np.clip((rgba_rgb[edge]-255*(1-alpha[edge,None]))/alpha[edge,None],0,255)
+        rgba[:,:,:3]=rgba_rgb.astype(np.uint8)
+    return Image.fromarray(rgba)
+
+def smart_remove_background(im, feather=15, engine='ai_quality', threshold=128, grow=0, edge_softness=8, mainshot_trim=0):
+    """Remove a product background with local AI, falling back to edge-seeded GrabCut."""
+    source=im.convert('RGBA');rgba=np.asarray(source).copy();h,w=rgba.shape[:2]
+    if min(w,h)<8:return source.copy()
+    if engine!='grabcut':
+        subject=_ai_background_mask(source,engine)
+        subject=_refine_mask(subject,threshold,int(grow)-int(mainshot_trim),edge_softness)
+        rgba[:,:,3]=np.minimum(rgba[:,:,3],subject)
+        return Image.fromarray(rgba)
+    scale=min(1.0,1024/max(w,h));size=(max(8,round(w*scale)),max(8,round(h*scale)))
+    rgb=cv2.resize(rgba[:,:,:3],size,interpolation=cv2.INTER_AREA) if size!=(w,h) else rgba[:,:,:3]
+    alpha=cv2.resize(rgba[:,:,3],size,interpolation=cv2.INTER_AREA) if size!=(w,h) else rgba[:,:,3]
+    sh,sw=rgb.shape[:2];mask=np.full((sh,sw),cv2.GC_PR_FGD,np.uint8);border=max(2,round(min(sw,sh)*.025))
+    mask[:border,:]=cv2.GC_BGD;mask[-border:,:]=cv2.GC_BGD;mask[:,:border]=cv2.GC_BGD;mask[:,-border:]=cv2.GC_BGD;mask[alpha<8]=cv2.GC_BGD
+    try:
+        bgd=np.zeros((1,65),np.float64);fgd=np.zeros((1,65),np.float64);cv2.grabCut(rgb,mask,None,bgd,fgd,5,cv2.GC_INIT_WITH_MASK)
+        subject=np.where((mask==cv2.GC_FGD)|(mask==cv2.GC_PR_FGD),255,0).astype(np.uint8)
+        if subject.mean()<2 or subject.mean()>252:subject=np.asarray(remove_white(Image.fromarray(np.dstack((rgb,alpha))),235,int(feather)))[:,:,3]
+    except cv2.error:
+        subject=np.asarray(remove_white(Image.fromarray(np.dstack((rgb,alpha))),235,int(feather)))[:,:,3]
+    subject=cv2.morphologyEx(subject,cv2.MORPH_OPEN,np.ones((3,3),np.uint8))
+    subject=_refine_mask(subject,threshold,int(grow)-int(mainshot_trim),edge_softness if edge_softness is not None else feather)
+    if size!=(w,h):subject=cv2.resize(subject,(w,h),interpolation=cv2.INTER_LINEAR)
+    rgba[:,:,3]=np.minimum(rgba[:,:,3],subject)
+    return Image.fromarray(rgba)
+
+def solid_background(im, colour):
+    rgb=ImageColor.getrgb(colour);base=Image.new('RGBA',im.size,(*rgb[:3],255));base.alpha_composite(im.convert('RGBA'));return base
+
 def crop_pixels(size,box,aspect):
     from crop_geometry import RATIOS
     from fractions import Fraction
@@ -150,10 +237,18 @@ def logo_geometry(size, logo, settings):
     return x,y,lw,lh
 
 @lru_cache(maxsize=16)
-def _base_preview(stamp, edge, crop, main, threshold, feather, square, final_size, aspect):
+def _base_preview(stamp, edge, crop, main, threshold, feather, square, final_size, aspect, background_mode, background_colour, background_apply_all, background_engine, background_threshold, background_grow, background_edge_softness, background_mainshot_trim):
     im=load_proxy(stamp[0],edge)
-    if main:
+    use_smart=background_mode=='smart_subject' and (main or background_apply_all=='Yes')
+    if use_smart:
+        im=smart_remove_background(im,feather,background_engine,background_threshold,background_grow,background_edge_softness,background_mainshot_trim if main else 0)
+        # The primary Shopify image is always a transparent PNG cutout. The
+        # selected solid colour is for the remaining batch images only.
+        if main:im=decontaminate_white_matte(im)
+        else:im=solid_background(im,background_colour)
+    elif main:
         im=remove_white(im,threshold,feather)
+    if main:
         im=im.crop(crop_pixels(im.size,crop,aspect))
     if square and not main:
         side=max(im.size);bg=Image.new('RGBA',(side,side),'white');bg.alpha_composite(im,((side-im.width)//2,(side-im.height)//2));im=bg
@@ -161,27 +256,33 @@ def _base_preview(stamp, edge, crop, main, threshold, feather, square, final_siz
     ratio=min(1,edge/max(final_size));target=(max(1,round(final_size[0]*ratio)),max(1,round(final_size[1]*ratio)))
     return im.resize(target,Image.Resampling.BILINEAR)
 
-def render(path, settings, main=False, preview=False):
-    settings.validate(require_logo=not main or settings.main_logo=='Yes')
+def render(path, settings, main=False, preview=False, include_logo=True):
+    settings.validate(require_logo=include_logo and (not main or settings.main_logo=='Yes'))
     final=canvas_size(path,settings,main)
     crop=crop_for(path,settings) if main else None
     if preview:
-        im=_base_preview(_stamp(path),int(settings.preview_edge),crop,main,int(settings.white_threshold),int(settings.white_feather),settings.square,final,settings.crop_aspect).copy()
+        im=_base_preview(_stamp(path),int(settings.preview_edge),crop,main,int(settings.white_threshold),int(settings.white_feather),settings.square,final,settings.crop_aspect,settings.background_mode,settings.background_colour,settings.background_apply_all,settings.background_engine,int(settings.background_threshold),int(settings.background_grow),int(settings.background_edge_softness),int(settings.background_mainshot_trim)).copy()
     else:
         im=load_image(path)
-        if main:
+        use_smart=settings.background_mode=='smart_subject' and (main or settings.background_apply_all=='Yes')
+        if use_smart:
+            im=smart_remove_background(im,int(settings.white_feather),settings.background_engine,int(settings.background_threshold),int(settings.background_grow),int(settings.background_edge_softness),int(settings.background_mainshot_trim) if main else 0)
+            if main:im=decontaminate_white_matte(im)
+            else:im=solid_background(im,settings.background_colour)
+        elif main:
             # Keep source detail for the crop but avoid processing unnecessarily large canvases.
             x0,y0,x1,y1=crop
             ratio=min(1,int(settings.longest_edge)/max(im.width*(x1-x0),im.height*(y1-y0)))
             if ratio<1:im=im.resize((max(1,round(im.width*ratio)),max(1,round(im.height*ratio))),Image.Resampling.LANCZOS)
             im=remove_white(im,int(settings.white_threshold),int(settings.white_feather))
+        if main:
             im=im.crop(crop_pixels(im.size,crop,settings.crop_aspect))
         im.thumbnail((int(settings.longest_edge),int(settings.longest_edge)),Image.Resampling.LANCZOS)
         if settings.square and not main:
             side=max(im.size);bg=Image.new('RGBA',(side,side),'white');bg.alpha_composite(im,((side-im.width)//2,(side-im.height)//2));im=bg
     from colour import apply_colour
     im=apply_colour(im,settings.colour_json)
-    if main and settings.main_logo!='Yes': return im
+    if not include_logo or (main and settings.main_logo!='Yes'): return im
     logo=load_proxy(settings.logo_path,1024) if preview else load_image(settings.logo_path)
     x,y,lw,lh=logo_geometry(final,logo,settings)
     sx,sy=im.width/final[0],im.height/final[1]
@@ -285,28 +386,34 @@ def choose_ai(paths, key, model, product):
     if not chosen: raise ValueError('AI found no usable photos. Select manually or use local selection.')
     return chosen
 
-def export_batch(rows, product, settings):
+def export_batch(rows, product, settings, include_logo=True):
     settings.validate(require_logo=False); base=clean_name(product)[:95].rstrip(' .')
     root=Path(settings.output_dir).expanduser().resolve()
     root.mkdir(parents=True,exist_ok=True)
-    # A fresh batch folder avoids overwriting exports or source images.
-    import tempfile
-    folder=Path(tempfile.mkdtemp(prefix=base[:70]+' - ',dir=root)); manifest=[]
+    # Keep ready-to-upload media directly in the selected destination. Settings
+    # and manifests are kept out of that media folder in one predictable place.
+    folder=root; edit_settings=folder/'edit settings';edit_settings.mkdir(exist_ok=True);manifest=[]
     for i,(path,view) in enumerate(rows,1):
         main=i==1
         stem=build_name(settings.filename_blocks,product,view,i,settings.separator,main,True)
         alt=build_name(settings.alt_blocks,product,view,i,settings.separator,main)
         fmt='PNG' if main else settings.format
         # Always preserve first-image transparency, regardless of other export settings.
-        data,size=encode(render(path,settings,main=main),replace(settings,format=fmt))
+        data,size=encode(render(path,settings,main=main,include_logo=include_logo),replace(settings,format=fmt))
         name=stem+('.jpg' if fmt=='JPEG' else '.png')
         # Blocks may omit sequence/view; prevent overwrites without changing the requested suffix.
         if any(Path(m['file']).name.casefold()==name.casefold() for m in manifest):
             stem=(stem.removesuffix(' - '+MAIN_SUFFIX)+f' - {i:02d} - '+MAIN_SUFFIX) if main else stem[:142]+f' - {i:02d}'
             name=stem+('.jpg' if fmt=='JPEG' else '.png')
-        dest=folder/name; dest.write_bytes(data)
+        dest=folder/name
+        suffix=2
+        while dest.exists():
+            candidate=(stem.removesuffix(' - '+MAIN_SUFFIX)+f' - {suffix:02d} - '+MAIN_SUFFIX) if main else stem[:142]+f' - {suffix:02d}'
+            dest=folder/(candidate+('.jpg' if fmt=='JPEG' else '.png'));suffix+=1
+        dest.write_bytes(data)
         from colour import write_preset
-        write_preset(dest.with_suffix(dest.suffix+'.colour.json'),settings.colour_json)
-        manifest.append({'source':str(path),'file':str(dest),'alt':alt,'mainshot':main,'colour_preset':str(dest.with_suffix(dest.suffix+'.colour.json')),'width':size[0],'height':size[1],'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()})
-    (folder/'manifest.json').write_text(json.dumps({'product':product,'settings':asdict(settings),'images':manifest},indent=2),encoding='utf-8')
+        preset=edit_settings/(dest.name+'.colour.json');write_preset(preset,settings.colour_json)
+        manifest.append({'source':str(path),'file':str(dest),'alt':alt,'mainshot':main,'logo_included':include_logo,'colour_preset':str(preset),'width':size[0],'height':size[1],'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()})
+    manifest_path=edit_settings/(base+' - manifest.json')
+    manifest_path.write_text(json.dumps({'product':product,'settings':asdict(settings),'logo_included':include_logo,'images':manifest},indent=2),encoding='utf-8')
     return manifest
