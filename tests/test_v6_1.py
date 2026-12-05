@@ -237,6 +237,24 @@ class LoopCutTests(unittest.TestCase):
         finally:
             loop.close(); full.close()
 
+    def test_playback_frames_render_off_the_main_thread(self):
+        """render_frame is pure (no Tk), so playback frames can be prepared in worker threads."""
+        import json
+        from concurrent.futures import ThreadPoolExecutor
+        from video_core import VideoClip
+        from video_ui import render_frame
+        clip = VideoClip(self.source)
+        try:
+            params = {'crop': (0, 0, *clip.size), 'colour': json.dumps({'exposure': .3, 'clarity': 20}), 'logo': None}
+            with ThreadPoolExecutor(4) as pool:
+                frames = list(pool.map(lambda i: render_frame(clip, i, params, (400, 300)), range(clip.count)))
+            self.assertEqual(len(frames), clip.count)
+            self.assertTrue(all(max(f.size[0] / 400, f.size[1] / 300) > .98 for f in frames))   # fitted (upscaled) to the box
+            plain = render_frame(clip, 0, {'crop': None, 'colour': None, 'logo': None})
+            self.assertGreater(np.asarray(frames[0]).mean(), np.asarray(plain.resize(frames[0].size)).mean())  # grade applied
+        finally:
+            clip.close()
+
     def test_too_short_loop_is_rejected(self):
         from video_core import VideoClip, trim_clip
         full = VideoClip(self.source)

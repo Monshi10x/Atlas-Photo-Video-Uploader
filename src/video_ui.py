@@ -19,6 +19,58 @@ WORK_SIZES = (2160, 1440, 1080, 720)
 STAGES = ('Full recording', 'Loop (step 1)', 'After step 2', 'After step 3')
 
 
+_CHECKERS = {}
+
+
+def checker(size):
+    """Grey checkerboard shown behind transparent frames (cached per size)."""
+    if size not in _CHECKERS:
+        if len(_CHECKERS) > 8: _CHECKERS.clear()
+        tile = Image.new('RGB', (24, 24), (45, 45, 45)); tile.paste((70, 70, 70), (0, 0, 12, 12)); tile.paste((70, 70, 70), (12, 12, 24, 24))
+        board = Image.new('RGB', size)
+        for ty in range(0, size[1], 24):
+            for tx in range(0, size[0], 24): board.paste(tile, (tx, ty))
+        _CHECKERS[size] = board
+    return _CHECKERS[size]
+
+
+def render_frame(clip, index, params, box=None):
+    """One finished preview frame: step 4's crop, colour grade and logo, fitted into ``box``.
+
+    Pure function (no Tk access) so playback frames can be rendered in worker threads.
+    ``params`` comes from VideoPanel.render_params() on the main thread. Grading runs at
+    the display size when that's smaller than the preview frame.
+    """
+    im = clip.preview_rgba(index) if hasattr(clip, 'preview_rgba') else None
+    if im is None: im = clip.rgba_frame(index) if hasattr(clip, 'alpha_proxy') else clip.preview_frame(index)
+    crop = params.get('crop')
+    if crop:
+        w, h = clip.size; x, y, cw, ch = crop
+        im = im.crop((round(x / w * im.width), round(y / h * im.height), max(1, round((x + cw) / w * im.width)), max(1, round((y + ch) / h * im.height))))
+    if box and min(box[0] / im.width, box[1] / im.height) < 1:
+        im = fit(im, *box)                       # downscale first: grading is the costly part
+    if params.get('colour'):
+        from colour import apply_colour
+        im = apply_colour(im, params['colour'])
+    logo = params.get('logo')
+    if logo and crop:
+        cw, ch = crop[2], crop[3]
+        mark = load_proxy(logo['path']); mark = mark.crop(mark.getbbox())
+        sc = min(1, logo['edge'] / max(cw, ch)); ow = max(2, int(cw * sc) // 2 * 2); oh = max(2, int(ch * sc) // 2 * 2)
+        lw = max(1, round(ow * logo['width'] / 100)); lh = max(1, round(mark.height * lw / mark.width))
+        if lh > oh: lw = max(1, round(lw * oh / lh)); lh = oh
+        lx = max(0, min(ow - lw, logo['x'])); ly = max(0, min(oh - lh, logo['y']))
+        mark = mark.resize((max(1, round(lw * im.width / ow)), max(1, round(lh * im.height / oh))))
+        opacity = logo['opacity']; mark.putalpha(mark.getchannel('A').point(lambda a: round(a * max(0, min(100, opacity)) / 100)))
+        im = im.convert('RGBA'); im.alpha_composite(mark, (round(lx * im.width / ow), round(ly * im.height / oh)))
+    if im.mode == 'RGBA':
+        board = checker(im.size).convert('RGBA'); board.alpha_composite(im); im = board
+    im = im.convert('RGB')
+    if box and (im.width < box[0] - 1 and im.height < box[1] - 1):
+        im = fit(im, *box)                       # upscale last
+    return im
+
+
 class ScrollColumn(ttk.Frame):
     """A vertically scrolling column (the steps), scrolled with the mouse wheel when hovered."""
     def __init__(self, parent):
@@ -315,37 +367,28 @@ class VideoPanel(ttk.Frame):
             except tk.TclError: pass
         self.compare_id = self.after(80, self.redraw)
 
-    def visual_frame(self, index, clip=None, finish=True):
+    def render_params(self, clip):
+        """Snapshot of step 4's crop, grade and logo (read from Tk on the main thread)."""
+        params = {'crop': None, 'colour': None, 'logo': None}
+        if clip is not self.export_clip(): return params
+        try:
+            w, h = clip.size; x, y, cw, ch = [int(self.crop[k].get()) for k in ('X', 'Y', 'Width', 'Height')]
+            if not (0 <= x and 0 <= y and cw >= 2 and ch >= 2 and x + cw <= w and y + ch <= h): return params
+            params['crop'] = (x, y, cw, ch)
+            from colour import validate, DEFAULT
+            recipe = self.app.vars['colour_json'].get()
+            if validate(recipe) != DEFAULT: params['colour'] = recipe
+            if self.logo_on.get() and Path(self.app.vars['logo_path'].get()).is_file():
+                params['logo'] = {'path': self.app.vars['logo_path'].get(), 'edge': int(self.edge.get()), 'width': float(self.logo_width.get()),
+                                  'x': int(self.logo_x.get()), 'y': int(self.logo_y.get()), 'opacity': float(self.opacity.get())}
+        except (ValueError, TypeError):
+            pass
+        return params
+
+    def visual_frame(self, index, clip=None, box=None):
         """Preview frame ``index`` of ``clip`` with step 4's crop, grade and logo."""
         clip = clip or self.clip
-        im = clip.preview_rgba(index) if hasattr(clip, 'preview_rgba') else None
-        if im is None: im = clip.rgba_frame(index) if hasattr(clip, 'alpha_proxy') else clip.preview_frame(index)
-        if finish and clip is self.export_clip():
-            w, h = clip.size
-            try:
-                x, y, cw, ch = [int(self.crop[k].get()) for k in ('X', 'Y', 'Width', 'Height')]
-                if 0 <= x and 0 <= y and cw >= 2 and ch >= 2 and x + cw <= w and y + ch <= h:
-                    im = im.crop((round(x / w * im.width), round(y / h * im.height), max(1, round((x + cw) / w * im.width)), max(1, round((y + ch) / h * im.height))))
-                    from colour import apply_colour
-                    im = apply_colour(im, self.app.vars['colour_json'].get())
-                    if self.logo_on.get() and Path(self.app.vars['logo_path'].get()).is_file():
-                        logo = load_proxy(self.app.vars['logo_path'].get()); logo = logo.crop(logo.getbbox()); edge = int(self.edge.get())
-                        sc = min(1, edge / max(cw, ch)); ow = max(2, int(cw * sc) // 2 * 2); oh = max(2, int(ch * sc) // 2 * 2)
-                        lw = max(1, round(ow * float(self.logo_width.get()) / 100)); lh = max(1, round(logo.height * lw / logo.width))
-                        if lh > oh: lw = max(1, round(lw * oh / lh)); lh = oh
-                        lx = max(0, min(ow - lw, int(self.logo_x.get()))); ly = max(0, min(oh - lh, int(self.logo_y.get())))
-                        logo = logo.resize((max(1, round(lw * im.width / ow)), max(1, round(lh * im.height / oh))))
-                        opacity = float(self.opacity.get()); logo.putalpha(logo.getchannel('A').point(lambda a: round(a * max(0, min(100, opacity)) / 100)))
-                        im = im.convert('RGBA'); im.alpha_composite(logo, (round(lx * im.width / ow), round(ly * im.height / oh)))
-            except (ValueError, TypeError):
-                pass
-        if im.mode == 'RGBA':
-            checker = Image.new('RGBA', im.size, (45, 45, 45, 255)); tile = Image.new('RGBA', (24, 24), (45, 45, 45, 255))
-            tile.paste((70, 70, 70, 255), (0, 0, 12, 12)); tile.paste((70, 70, 70, 255), (12, 12, 24, 24))
-            for ty in range(0, im.height, 24):
-                for tx in range(0, im.width, 24): checker.paste(tile, (tx, ty))
-            checker.alpha_composite(im); im = checker.convert('RGB')
-        return im.convert('RGB')
+        return render_frame(clip, index, self.render_params(clip), box)
 
     def show_compare(self):
         self.redraw()
@@ -360,7 +403,7 @@ class VideoPanel(ttk.Frame):
         quality = 'preview' if getattr(self.clip, 'preview_ready', False) else 'low-res proxy (preview loading…)'
         if self.view_mode.get() == 'frame':
             i = max(0, min(self.clip.count - 1, int(self.frame_no.get())))
-            im = fit(self.visual_frame(i), cw - 16, ch - 30); photo = ImageTk.PhotoImage(im); self.images.append(photo)
+            im = self.visual_frame(i, box=(cw - 16, ch - 30)); photo = ImageTk.PhotoImage(im); self.images.append(photo)
             self.canvas.create_text(cw / 2, 12, text=f'FRAME {i}', fill=GOLD); self.canvas.create_image(cw / 2, ch / 2 + 8, image=photo)
             self.frame_label.configure(text=f'{i} / {self.clip.count - 1}')
             self.detail.configure(text=f'{self.stage.get()} • {self.clip.size[0]} × {self.clip.size[1]} • {self.clip.fps:.4g} fps • {quality}')
@@ -399,21 +442,56 @@ class VideoPanel(ttk.Frame):
         if redraw: self.redraw()
 
     def play(self, seam):
+        """Play the join (last and first 12 frames) or the whole loop at its real frame rate.
+
+        Frames are rendered once (crop, grade, logo at display size) in worker threads and
+        cached, so playback shows every frame; a short "Preparing playback" runs first.
+        """
         if not self.clip: return
         try: a, b = self.bounds()
         except ValueError as e: messagebox.showerror('Loop bounds', str(e)); return
-        self.stop(redraw=False); self.playing = True; self.play_start = time.perf_counter()
-        self.play_frames = (list(range(max(a, b - 12), b)) + list(range(a, min(b, a + 12)))) if seam else list(range(a, b))
-        clip = self.clip
+        self.stop(redraw=False); clip = self.clip
+        frames = (list(range(max(a, b - 12), b)) + list(range(a, min(b, a + 12)))) if seam else list(range(a, b))
+        cw = max(200, self.canvas.winfo_width()); ch = max(120, self.canvas.winfo_height()); box = (cw - 16, ch - 16)
+        params = self.render_params(clip)
+        key = (id(clip), getattr(clip, 'preview_ready', False), tuple(frames), box, repr(sorted(params.items())))
+        cache = getattr(self, 'play_cache', None)
+        if not cache or cache['key'] != key:
+            for future in (cache or {}).get('futures', []): future.cancel()
+            cache = self.play_cache = {'key': key, 'images': {}, 'photos': {}, 'futures': []}
+            if not hasattr(self, 'render_pool'):
+                import os
+                from concurrent.futures import ThreadPoolExecutor
+                self.render_pool = ThreadPoolExecutor(max_workers=max(2, min(8, (os.cpu_count() or 4) - 1)), thread_name_prefix='atlas-play')
+            images = cache['images']
+
+            def work(i):
+                images[i] = render_frame(clip, i, params, box)   # numpy/PIL release the GIL
+            cache['futures'] = [self.render_pool.submit(work, i) for i in dict.fromkeys(frames)]
+        self.playing = True; self.play_start = None; self.play_frames = frames
+        self.canvas.delete('all'); self.play_item = self.canvas.create_image(cw / 2, ch / 2)
+        self.play_note = self.canvas.create_text(cw / 2, ch / 2, text='', fill=GOLD)
 
         def tick():
-            if not self.playing: return
-            k = int((time.perf_counter() - self.play_start) * clip.fps) % len(self.play_frames); i = self.play_frames[k]
-            cw = max(200, self.canvas.winfo_width()); ch = max(120, self.canvas.winfo_height())
-            im = fit(self.visual_frame(i, clip), cw - 16, ch - 16)
-            self.play_image = ImageTk.PhotoImage(im); self.canvas.delete('all'); self.canvas.create_image(cw / 2, ch / 2, image=self.play_image)
-            self.frame_label.configure(text=f'{i} / {clip.count - 1}')
-            self.play_id = self.after(round(1000 / min(clip.fps, 30)), tick)
+            if not self.playing or self.play_cache is not cache: return
+            photos = cache['photos']; needed = len(dict.fromkeys(frames))
+            if len(photos) < needed:
+                pending = [i for i in list(cache['images']) if i not in photos]
+                for i in pending[:12]: photos[i] = ImageTk.PhotoImage(cache['images'][i])   # convert a few per tick
+                if len(photos) < needed:
+                    self.canvas.itemconfigure(self.play_note, text=f'Preparing smooth playback… {len(photos)}/{needed} frames')
+                    if photos: self.canvas.itemconfigure(self.play_item, image=next(iter(photos.values())))
+                    self.play_id = self.after(30, tick); return
+                self.canvas.itemconfigure(self.play_note, text='')
+            now = time.perf_counter()
+            if self.play_start is None: self.play_start = now; self.play_shown = -1
+            step = int((now - self.play_start) * clip.fps); k = step % len(frames); i = frames[k]
+            if step != self.play_shown:
+                self.canvas.itemconfigure(self.play_item, image=photos[i]); self.play_shown = step
+                if step % 6 == 0: self.frame_label.configure(text=f'{i} / {clip.count - 1}')   # label text is costly; update a few times a second
+            # Wake for the next frame's due time (no drift from a fixed delay).
+            due = self.play_start + (step + 1) / clip.fps
+            self.play_id = self.after(max(1, int((due - time.perf_counter()) * 1000)), tick)
         tick()
 
     # --- Step 4 --------------------------------------------------------------------------
@@ -441,6 +519,7 @@ class VideoPanel(ttk.Frame):
 
     def close(self):
         self.stop(redraw=False)
+        if hasattr(self, 'render_pool'): self.render_pool.shutdown(wait=False, cancel_futures=True)
         if hasattr(self, 'compare_id'):
             try: self.after_cancel(self.compare_id)
             except tk.TclError: pass
