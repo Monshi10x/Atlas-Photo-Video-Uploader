@@ -5,11 +5,11 @@ from tkinter import ttk,filedialog,messagebox
 from PIL import Image,ImageTk,ImageChops,ImageDraw
 from video_core import VideoClip,export_loop
 from core import load_proxy
-GOLD='#f5a900'
+from theme import GOLD,style_canvas
 
 class VideoPanel(ttk.Frame):
     def __init__(self,parent,app):
-        super().__init__(parent,padding=12);self.app=app;self.clip=None;self.candidates=[];self.playing=False;self.play_id=None;self.images=[]
+        super().__init__(parent,padding=12,style='Canvas.TFrame');self.app=app;self.clip=None;self.candidates=[];self.playing=False;self.play_id=None;self.images=[]
         self.path=tk.StringVar();self.target=tk.StringVar(value='7');self.tolerance=tk.StringVar(value='1.5');self.start=tk.StringVar(value='0');self.end=tk.StringVar(value='210');self.fixed_start=tk.BooleanVar(value=False)
         self.logo_on=tk.BooleanVar(value=True);self.logo_x=tk.StringVar(value='24');self.logo_y=tk.StringVar(value='24');self.logo_width=tk.StringVar(value='18');self.opacity=tk.StringVar(value='100');self.edge=tk.StringVar(value='1080')
         self.crop={k:tk.StringVar(value='0') for k in ('X','Y','Width','Height')};self.info=tk.StringVar(value='Open a rotating product video. Analysis and export run locally.')
@@ -18,19 +18,19 @@ class VideoPanel(ttk.Frame):
         row=ttk.Frame(top);row.pack(fill='x',pady=7)
         for label,var in [('Target seconds',self.target),('Search ± seconds',self.tolerance)]:ttk.Label(row,text=label).pack(side='left',padx=(0,5));ttk.Entry(row,textvariable=var,width=6).pack(side='left',padx=(0,12))
         ttk.Checkbutton(row,text='Keep current start frame',variable=self.fixed_start).pack(side='left');ttk.Button(row,text='Find best loop points',style='Gold.TButton',command=self.find).pack(side='right')
-        ttk.Label(top,textvariable=self.info,foreground='#aaaaaa',wraplength=1250).pack(anchor='w')
+        ttk.Label(top,textvariable=self.info,style='Muted.TLabel',wraplength=1250).pack(anchor='w')
         body=ttk.Panedwindow(self,orient='horizontal');body.pack(fill='both',expand=True)
         left=self.group(body,'02 / COMPARE CANDIDATES');right=self.group(body,'03 / CHECK THE JOIN');body.add(left,weight=1);body.add(right,weight=3)
         self.results=ttk.Treeview(left,columns=('duration','frames','error'),show='headings',height=7,selectmode='browse')
         for key,label,width in [('duration','Seconds',70),('frames','Start → return',130),('error','Error ↓',75)]:self.results.heading(key,text=label);self.results.column(key,width=width)
         self.results.pack(fill='both',expand=True);self.results.bind('<<TreeviewSelect>>',self.choose)
-        ttk.Label(left,text='Lower error = closer visual/motion match.\nSymmetrical tools can give ambiguous matches.\nReview the seam before export.',foreground='#aaaaaa').pack(anchor='w',pady=10)
+        ttk.Label(left,text='Lower error = closer visual/motion match.\nSymmetrical tools can give ambiguous matches.\nReview the seam before export.',style='Muted.TLabel').pack(anchor='w',pady=10)
         row=ttk.Frame(right);row.pack(fill='x')
         for label,var in [('Start frame',self.start),('Matching return frame',self.end)]:
             ttk.Label(row,text=label).pack(side='left',padx=(0,4));ttk.Entry(row,textvariable=var,width=7).pack(side='left')
             for text,delta in [('−1',-1),('+1',1)]:ttk.Button(row,text=text,width=3,command=lambda v=var,d=delta:self.nudge(v,d)).pack(side='left',padx=2)
-        self.canvas=tk.Canvas(right,height=270,bg='#080808',highlightthickness=0);self.canvas.pack(fill='both',expand=True,pady=8);self.canvas.bind('<Configure>',lambda e:self.show_compare())
-        self.detail=ttk.Label(right,text='Start • matching return (excluded) • amplified difference',foreground='#aaaaaa');self.detail.pack(anchor='w')
+        self.canvas=style_canvas(tk.Canvas(right,height=270));self.canvas.pack(fill='both',expand=True,pady=8);self.canvas.bind('<Configure>',lambda e:self.show_compare())
+        self.detail=ttk.Label(right,text='Start • matching return (excluded) • amplified difference',style='Muted.TLabel');self.detail.pack(anchor='w')
         row=ttk.Frame(right);row.pack(fill='x',pady=7)
         for text,cmd in [('Play across join',lambda:self.play(True)),('Play whole loop',lambda:self.play(False)),('Stop / compare',self.stop)]:ttk.Button(row,text=text,command=cmd).pack(side='left',padx=(0,8))
         out=self.group(self,'04 / CROP, BRAND & EXPORT MP4');out.pack(side='bottom',fill='x',pady=(8,0),before=body)
@@ -40,7 +40,7 @@ class VideoPanel(ttk.Frame):
         ttk.Button(row,text='Reset full frame',command=self.reset_crop).pack(side='left',padx=10)
         row=ttk.Frame(out);row.pack(fill='x',pady=4);ttk.Checkbutton(row,text='Add default Atlas logo',variable=self.logo_on,command=self.show_compare).pack(side='left')
         for label,var in [('X px',self.logo_x),('Y px',self.logo_y),('Width %',self.logo_width),('Opacity %',self.opacity)]:ttk.Label(row,text=label).pack(side='left',padx=(10,4));ttk.Entry(row,textvariable=var,width=6).pack(side='left')
-        ttk.Label(out,text='Uses the logo file set in Photo workspace. Logo X/Y are OUTPUT pixels; crop fields are SOURCE pixels. MP4 export is silent H.264.',foreground='#aaaaaa').pack(anchor='w',pady=4)
+        ttk.Label(out,text='Uses the logo file set in Photo workspace. Logo X/Y are OUTPUT pixels; crop fields are SOURCE pixels. MP4 export is silent H.264.',style='Muted.TLabel').pack(anchor='w',pady=4)
         row=ttk.Frame(out);row.pack(fill='x',pady=5);ttk.Button(row,text='Export looping MP4',style='Gold.TButton',command=self.export).pack(side='left');ttk.Label(row,text='The matching return frame is excluded to prevent a repeated-frame pause.',foreground=GOLD).pack(side='left',padx=15)
         for var in (self.start,self.end,*self.crop.values(),self.logo_x,self.logo_y,self.logo_width,self.opacity,self.edge):var.trace_add('write',lambda *a:self.schedule_compare())
     def group(self,parent,title):return ttk.LabelFrame(parent,text=title,padding=10,style='Step.TLabelframe')

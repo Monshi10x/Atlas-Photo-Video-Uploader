@@ -9,10 +9,11 @@ from video_ui import VideoPanel as V3
 from video_effects import Effects,mask_frame,pose,process_clip,plan_transforms,apply_transform
 from colour_video import export_colour_loop
 from legacy_ui import DATA
+from theme import GOLD,style_toplevel,style_canvas
 
 class EffectsDialog(tk.Toplevel):
     def __init__(self,panel):
-        super().__init__(panel);self.panel=panel;self.title('Stabilization • Smart Aim Mask • Background');self.geometry('1050x820');self.configure(bg='#111111');self.transient(panel.app)
+        super().__init__(panel);self.panel=panel;self.title('Stabilization • Smart Aim Mask • Background');self.geometry('1050x820');style_toplevel(self);self.transient(panel.app)
         s=panel.saved_effects;self.flags={k:tk.BooleanVar(value=getattr(s,k)) for k in ('stabilize','smart_aim','remove_background')};self.transparent=tk.BooleanVar(value=s.background=='transparent')
         self.v={k:tk.StringVar(value=str(getattr(s,k))) for k in ('key_color','background','tolerance','feather','strength','smoothing','max_shift','max_angle','border_crop','edge','target_x','target_y')}
         if s.background=='transparent':self.v['background'].set('#ffffff')
@@ -24,7 +25,7 @@ class EffectsDialog(tk.Toplevel):
         for k,label in [('stabilize','Smooth position jitter (preserves deliberate rotation)'),('smart_aim','Smart Aim Mask: keep measured tool axis vertical at the initial target')]:ttk.Checkbutton(group,text=label,variable=self.flags[k]).pack(anchor='w')
         row=ttk.Frame(group);row.pack(fill='x',pady=7)
         for k,label in [('strength','Strength %'),('smoothing','Smooth seconds'),('max_shift','Max shift %'),('max_angle','Max aim angle °'),('border_crop','Safety crop %')]:ttk.Label(row,text=label).pack(side='left',padx=(0,4));ttk.Entry(row,textvariable=self.v[k],width=6).pack(side='left',padx=(0,12))
-        ttk.Label(group,text='Precision shaft lock overrides these tracking modes when enabled. All modes use rigid 2D alignment.',foreground='#aaaaaa').pack(anchor='w')
+        ttk.Label(group,text='Precision shaft lock overrides these tracking modes when enabled. All modes use rigid 2D alignment.',style='Muted.TLabel').pack(anchor='w')
         self.axis_lock=tk.BooleanVar(value=s.axis_lock)
         ttk.Checkbutton(group,text='Keep precision shaft lock enabled (edit its band from the video toolbar)',variable=self.axis_lock).pack(anchor='w')
         group=ttk.LabelFrame(body,text='02 / SET THE INITIAL TOOL TARGET',padding=10);group.pack(fill='x',pady=5)
@@ -34,7 +35,7 @@ class EffectsDialog(tk.Toplevel):
         row=ttk.Frame(group);row.pack(fill='x')
         for k,label in [('target_x','Target X (0–1)'),('target_y','Target Y (0–1)')]:ttk.Label(row,text=label).pack(side='left');ttk.Entry(row,textvariable=self.v[k],width=7).pack(side='left',padx=7)
         ttk.Button(row,text='Capture initial tool location',command=self.capture).pack(side='left',padx=10)
-        ttk.Label(group,text='−1 automatically uses the initial measured centre. Short/round silhouettes skip axis correction.',foreground='#aaaaaa').pack(anchor='w',pady=4)
+        ttk.Label(group,text='−1 automatically uses the initial measured centre. Short/round silhouettes skip axis correction.',style='Muted.TLabel').pack(anchor='w',pady=4)
         group=ttk.LabelFrame(body,text='03 / SMART BACKGROUND MASK',padding=10);group.pack(fill='x',pady=5)
         ttk.Checkbutton(group,text='Remove background in every frame',variable=self.flags['remove_background']).pack(anchor='w')
         row=ttk.Frame(group);row.pack(fill='x',pady=5)
@@ -43,8 +44,8 @@ class EffectsDialog(tk.Toplevel):
         ttk.Checkbutton(row,text='Transparent',variable=self.transparent).pack(side='left')
         row=ttk.Frame(group);row.pack(fill='x',pady=4)
         for key,label in [('tolerance','Colour tolerance'),('feather','Feather px'),('edge','Processing edge px')]:ttk.Label(row,text=label).pack(side='left');ttk.Entry(row,textvariable=self.v[key],width=7).pack(side='left',padx=8)
-        ttk.Label(group,text='Colour-seeded segmentation keeps the largest target silhouette and fills interior highlights.\nWorks best with a plain, contrasting background. Inspect reflective edges and other objects.',foreground='#aaaaaa').pack(anchor='w',pady=4)
-        self.canvas=tk.Canvas(body,height=210,bg='#080808',highlightthickness=0);self.canvas.pack(fill='both',expand=True,pady=8)
+        ttk.Label(group,text='Colour-seeded segmentation keeps the largest target silhouette and fills interior highlights.\nWorks best with a plain, contrasting background. Inspect reflective edges and other objects.',style='Muted.TLabel').pack(anchor='w',pady=4)
+        self.canvas=style_canvas(tk.Canvas(body,height=210));self.canvas.pack(fill='both',expand=True,pady=8)
         self.note=ttk.Label(body,text='Preview shows original / first-frame mask / vertical target. Transparent output uses ProRes 4444 MOV.');self.note.pack(side='bottom',anchor='w',before=self.canvas)
     def choose(self,key):
         c=colorchooser.askcolor(self.v[key].get(),parent=self)[1]
@@ -68,7 +69,7 @@ class EffectsDialog(tk.Toplevel):
             ideal=Image.fromarray(apply_transform(rgb,alpha,matrices[0],'#404040',s.key_color)).convert('RGB')
             ims=[Image.fromarray(rgb),Image.fromarray((alpha*255).astype('uint8')).convert('RGB'),ideal];self.photos=[];self.canvas.delete('all');w=max(600,self.canvas.winfo_width());h=max(120,self.canvas.winfo_height())
             for i,(label,im) in enumerate(zip(('ORIGINAL','MASK','VERTICAL TARGET'),ims)):
-                im.thumbnail((w//3-16,h-28));ph=ImageTk.PhotoImage(im);self.photos.append(ph);self.canvas.create_text((i+.5)*w/3,12,text=label,fill='#f5a900');self.canvas.create_image((i+.5)*w/3,h/2+10,image=ph)
+                im.thumbnail((w//3-16,h-28));ph=ImageTk.PhotoImage(im);self.photos.append(ph);self.canvas.create_text((i+.5)*w/3,12,text=label,fill=GOLD);self.canvas.create_image((i+.5)*w/3,h/2+10,image=ph)
             self.note.configure(text=f'Initial axis {p[1]:.2f}° from vertical; centre {p[0][0]:.1f}, {p[0][1]:.1f} proxy px. Max-angle safety limit applies.')
         except Exception as e:messagebox.showerror('Mask preview',str(e),parent=self)
     def apply(self):
@@ -82,13 +83,13 @@ class VideoPanel(V3):
         try:self.saved_effects=Effects(**json.loads((DATA/'video-effects.json').read_text()))
         except (OSError,ValueError,TypeError):self.saved_effects=Effects()
         self.toolbar=ttk.Frame(self,padding=(10,3));self.toolbar.pack(fill='x',before=self.winfo_children()[0])
-        ttk.Button(self.toolbar,text='Precision shaft lock',style='Gold.TButton',command=self.shaft_dialog).pack(side='left')
+        ttk.Button(self.toolbar,text='Precision shaft lock',command=self.shaft_dialog).pack(side='left')
         ttk.Button(self.toolbar,text='Stabilization / Background',command=self.effects_dialog).pack(side='left',padx=5);ttk.Button(self.toolbar,text='Original / processed',command=self.use_original).pack(side='left',padx=5)
-        self.effect_status=ttk.Label(self.toolbar,text='Original video • effects not applied',foreground='#f5a900');self.effect_status.pack(side='left',padx=12)
+        self.effect_status=ttk.Label(self.toolbar,text='Original video • effects not applied',style='Gold.TLabel');self.effect_status.pack(side='left',padx=12)
         self.pass_toolbar=ttk.Frame(self,padding=(10,3));self.pass_toolbar.pack(fill='x',after=self.toolbar)
         ttk.Button(self.pass_toolbar,text='Second pass on processed video…',command=self.second_dialog).pack(side='left')
         ttk.Button(self.pass_toolbar,text='Compare first / second pass',command=self.compare_passes).pack(side='left',padx=8)
-        self.axis_status=ttk.Label(self.pass_toolbar,text='',foreground='#aaaaaa');self.axis_status.pack(side='left',padx=8)
+        self.axis_status=ttk.Label(self.pass_toolbar,text='',style='Muted.TLabel');self.axis_status.pack(side='left',padx=8)
     def shaft_dialog(self):
         if not self.clip or self.app.busy:return
         self.stop()

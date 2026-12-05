@@ -10,12 +10,13 @@ from shaft_tracking import shaft_pose
 from video_effects import Effects
 from jitter_ui import JitterControls
 from advanced_axis import STRATEGIES,geometry,AxisTracker
+from theme import GOLD,style_toplevel,style_canvas
 
 
 class ShaftDialog(tk.Toplevel):
     def __init__(self,panel):
         super().__init__(panel);self.panel=panel;self.clip=panel.original or panel.clip
-        self.title('Advanced verticality • geometry masks • two-pass stabilization');self.geometry('1120x950');self.transient(panel.app)
+        self.title('Advanced verticality • geometry masks • two-pass stabilization');self.geometry('1120x950');style_toplevel(self);self.transient(panel.app)
         self.s=replace(panel.saved_effects);self.s.axis_lock=True
         self.s.strength=100;self.s.target_x=self.s.target_y=-1
         self.band=tuple(self.s.axis_roi);self.drag=None;self.index=tk.StringVar(value='0')
@@ -26,9 +27,9 @@ class ShaftDialog(tk.Toplevel):
         ttk.Button(foot,text='Import settings',command=self.load).pack(side='left');ttk.Button(foot,text='Export settings',command=self.save).pack(side='left',padx=8)
         ttk.Button(foot,text='Apply shaft lock to all frames',style='Gold.TButton',command=self.apply).pack(side='right')
         body=ttk.Frame(self,padding=14);body.pack(fill='both',expand=True)
-        ttk.Label(body,text='01 / DRAW A BAND AROUND THE STRAIGHT SHANK',font=('Segoe UI',13,'bold')).pack(anchor='w')
+        ttk.Label(body,text='01 / DRAW A BAND AROUND THE STRAIGHT SHANK',style='Section.TLabel').pack(anchor='w')
         ttk.Label(body,text='Drag a rectangle on the image. Include a long straight section, with clear background on both sides.\nExclude the flutes, tip, base, shadow and logo. The band must contain the shaft throughout the rotation.').pack(anchor='w',pady=7)
-        self.canvas=tk.Canvas(body,bg='#181818',height=380,highlightthickness=0);self.canvas.pack(fill='both',expand=True)
+        self.canvas=style_canvas(tk.Canvas(body,height=380));self.canvas.pack(fill='both',expand=True)
         self.canvas.bind('<Configure>',lambda e:self.draw());self.canvas.bind('<ButtonPress-1>',self.start_drag);self.canvas.bind('<B1-Motion>',self.move_drag);self.canvas.bind('<ButtonRelease-1>',self.end_drag)
         self.note=ttk.Label(body,text='');self.note.pack(anchor='w',pady=5)
         row=ttk.Frame(body);row.pack(fill='x',pady=5)
@@ -38,7 +39,7 @@ class ShaftDialog(tk.Toplevel):
         tabs=ttk.Notebook(body);tabs.pack(fill='x',pady=7)
         basic=ttk.Frame(tabs,padding=10);advanced=ttk.Frame(tabs,padding=10);second=ttk.Frame(tabs,padding=5)
         tabs.add(basic,text='02 / Axis lock');tabs.add(advanced,text='02 / Advanced strategy');tabs.add(second,text='03 / Second pass')
-        ttk.Label(basic,text='LOCK TO A FIXED VERTICAL AXIS',font=('Segoe UI',12,'bold')).pack(anchor='w',pady=6)
+        ttk.Label(basic,text='LOCK TO A FIXED VERTICAL AXIS',style='Section.TLabel').pack(anchor='w',pady=6)
         row=ttk.Frame(basic);row.pack(fill='x')
         for k,label in [('axis_contrast','Edge contrast'),('tracking_edge','Tracking px'),('strength','Lock %'),('max_angle','Max angle °'),('max_shift','Max shift %')]:
             ttk.Label(row,text=label).pack(side='left');ttk.Entry(row,textvariable=self.v[k],width=6).pack(side='left',padx=(4,12))
@@ -69,7 +70,7 @@ class ShaftDialog(tk.Toplevel):
     def capture_reference(self):
         try:
             self.v['axis_reference'].set(self.index.get());s=self.settings();tracker=AxisTracker(self.rgb,s)
-            dialog=tk.Toplevel(self);dialog.title('Captured geometric mask and vertical ideal');dialog.geometry('940x430');dialog.transient(self)
+            dialog=tk.Toplevel(self);dialog.title('Captured geometric mask and vertical ideal');dialog.geometry('940x430');style_toplevel(dialog);dialog.transient(self)
             ttk.Label(dialog,text=f'Reference frame {s.axis_reference}. Each later frame is compared to this fixed ideal within the selected band.',padding=10).pack(anchor='w')
             row=ttk.Frame(dialog);row.pack(fill='both',expand=True);dialog.photos=[]
             x,y,rw,rh=self.band;h,w=self.rgb.shape[:2]
@@ -101,7 +102,7 @@ class ShaftDialog(tk.Toplevel):
         self.canvas.delete('all');h,w=self.rgb.shape[:2];cw=max(100,self.canvas.winfo_width());ch=max(100,self.canvas.winfo_height())
         scale=min(cw/w,ch/h);dw,dh=max(1,round(w*scale)),max(1,round(h*scale));ox,oy=(cw-dw)/2,(ch-dh)/2;self.display=(ox,oy,dw,dh)
         self.photo=ImageTk.PhotoImage(Image.fromarray(self.rgb).resize((dw,dh),Image.Resampling.BILINEAR));self.canvas.create_image(ox,oy,anchor='nw',image=self.photo)
-        x,y,rw,rh=self.band;self.canvas.create_rectangle(ox+x*dw,oy+y*dh,ox+(x+rw)*dw,oy+(y+rh)*dh,outline='#f5a900',width=2)
+        x,y,rw,rh=self.band;self.canvas.create_rectangle(ox+x*dw,oy+y*dh,ox+(x+rw)*dw,oy+(y+rh)*dh,outline=GOLD,width=2)
         try:
             if self.strategy.get()==STRATEGIES['legacy']:p=shaft_pose(self.rgb,self.band,float(self.v['axis_contrast'].get()))
             else:

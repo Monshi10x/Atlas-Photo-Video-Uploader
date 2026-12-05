@@ -179,18 +179,19 @@ def decontaminate_white_matte(im):
         rgba[:,:,:3]=rgba_rgb.astype(np.uint8)
     return Image.fromarray(rgba)
 
-def smart_remove_background(im, feather=15, engine='ai_quality', threshold=128, grow=0, edge_softness=8, mainshot_trim=0):
-    """Remove a product background with local AI, falling back to edge-seeded GrabCut."""
-    source=im.convert('RGBA');rgba=np.asarray(source).copy();h,w=rgba.shape[:2]
-    if min(w,h)<8:return source.copy()
-    if engine!='grabcut':
-        subject=_ai_background_mask(source,engine)
-        subject=_refine_mask(subject,threshold,int(grow)-int(mainshot_trim),edge_softness)
-        rgba[:,:,3]=np.minimum(rgba[:,:,3],subject)
-        return Image.fromarray(rgba)
+def subject_mask(im, engine='ai_quality', feather=15):
+    """Return the raw subject mask before threshold/grow/softness refinement.
+
+    This is the expensive step (AI model or GrabCut). Callers that tweak the
+    refinement controls can compute it once and pass it back in as ``mask``.
+    GrabCut masks are returned at their reduced working size.
+    """
+    source=im.convert('RGBA')
+    if engine!='grabcut':return _ai_background_mask(source,engine)
+    rgba=np.asarray(source);h,w=rgba.shape[:2]
     scale=min(1.0,1024/max(w,h));size=(max(8,round(w*scale)),max(8,round(h*scale)))
-    rgb=cv2.resize(rgba[:,:,:3],size,interpolation=cv2.INTER_AREA) if size!=(w,h) else rgba[:,:,:3]
-    alpha=cv2.resize(rgba[:,:,3],size,interpolation=cv2.INTER_AREA) if size!=(w,h) else rgba[:,:,3]
+    rgb=cv2.resize(rgba[:,:,:3],size,interpolation=cv2.INTER_AREA) if size!=(w,h) else rgba[:,:,:3].copy()
+    alpha=cv2.resize(rgba[:,:,3],size,interpolation=cv2.INTER_AREA) if size!=(w,h) else rgba[:,:,3].copy()
     sh,sw=rgb.shape[:2];mask=np.full((sh,sw),cv2.GC_PR_FGD,np.uint8);border=max(2,round(min(sw,sh)*.025))
     mask[:border,:]=cv2.GC_BGD;mask[-border:,:]=cv2.GC_BGD;mask[:,:border]=cv2.GC_BGD;mask[:,-border:]=cv2.GC_BGD;mask[alpha<8]=cv2.GC_BGD
     try:
@@ -199,11 +200,32 @@ def smart_remove_background(im, feather=15, engine='ai_quality', threshold=128, 
         if subject.mean()<2 or subject.mean()>252:subject=np.asarray(remove_white(Image.fromarray(np.dstack((rgb,alpha))),235,int(feather)))[:,:,3]
     except cv2.error:
         subject=np.asarray(remove_white(Image.fromarray(np.dstack((rgb,alpha))),235,int(feather)))[:,:,3]
-    subject=cv2.morphologyEx(subject,cv2.MORPH_OPEN,np.ones((3,3),np.uint8))
-    subject=_refine_mask(subject,threshold,int(grow)-int(mainshot_trim),edge_softness if edge_softness is not None else feather)
-    if size!=(w,h):subject=cv2.resize(subject,(w,h),interpolation=cv2.INTER_LINEAR)
+    return cv2.morphologyEx(subject,cv2.MORPH_OPEN,np.ones((3,3),np.uint8))
+
+def smart_remove_background(im, feather=15, engine='ai_quality', threshold=128, grow=0, edge_softness=8, mainshot_trim=0, mask=None):
+    """Remove a product background with local AI, falling back to edge-seeded GrabCut.
+
+    Pass ``mask`` (from ``subject_mask`` on the same image and engine) to skip
+    recomputing the model; only the cheap refinement then runs.
+    """
+    source=im.convert('RGBA');rgba=np.asarray(source).copy();h,w=rgba.shape[:2]
+    if min(w,h)<8:return source.copy()
+    subject=subject_mask(source,engine,feather) if mask is None else np.asarray(mask)
+    softness=feather if engine=='grabcut' and edge_softness is None else edge_softness
+    subject=_refine_mask(subject,threshold,int(grow)-int(mainshot_trim),softness)
+    if subject.shape[:2]!=(h,w):subject=cv2.resize(subject,(w,h),interpolation=cv2.INTER_LINEAR)
     rgba[:,:,3]=np.minimum(rgba[:,:,3],subject)
     return Image.fromarray(rgba)
+
+@lru_cache(maxsize=16)
+def _preview_mask(stamp, edge, engine, feather):
+    """Raw subject mask for a cached preview proxy (keyed by file, size and engine only)."""
+    mask=np.asarray(subject_mask(load_proxy(stamp[0],edge),engine,feather)).copy();mask.flags.writeable=False
+    return mask
+
+def background_applies(settings, main=False):
+    """True when the full edit removes or replaces this photo's background."""
+    return main or (settings.background_mode=='smart_subject' and settings.background_apply_all=='Yes')
 
 def solid_background(im, colour):
     rgb=ImageColor.getrgb(colour);base=Image.new('RGBA',im.size,(*rgb[:3],255));base.alpha_composite(im.convert('RGBA'));return base
@@ -237,16 +259,18 @@ def logo_geometry(size, logo, settings):
     return x,y,lw,lh
 
 @lru_cache(maxsize=16)
-def _base_preview(stamp, edge, crop, main, threshold, feather, square, final_size, aspect, background_mode, background_colour, background_apply_all, background_engine, background_threshold, background_grow, background_edge_softness, background_mainshot_trim):
+def _base_preview(stamp, edge, crop, main, threshold, feather, square, final_size, aspect, background_mode, background_colour, background_apply_all, background_engine, background_threshold, background_grow, background_edge_softness, background_mainshot_trim, background=True):
     im=load_proxy(stamp[0],edge)
-    use_smart=background_mode=='smart_subject' and (main or background_apply_all=='Yes')
+    use_smart=background and background_mode=='smart_subject' and (main or background_apply_all=='Yes')
     if use_smart:
-        im=smart_remove_background(im,feather,background_engine,background_threshold,background_grow,background_edge_softness,background_mainshot_trim if main else 0)
+        # The model mask is cached separately, so refinement tweaks stay cheap.
+        mask=_preview_mask(stamp,edge,background_engine,feather)
+        im=smart_remove_background(im,feather,background_engine,background_threshold,background_grow,background_edge_softness,background_mainshot_trim if main else 0,mask=mask)
         # The primary Shopify image is always a transparent PNG cutout. The
         # selected solid colour is for the remaining batch images only.
         if main:im=decontaminate_white_matte(im)
         else:im=solid_background(im,background_colour)
-    elif main:
+    elif main and background:
         im=remove_white(im,threshold,feather)
     if main:
         im=im.crop(crop_pixels(im.size,crop,aspect))
@@ -256,20 +280,21 @@ def _base_preview(stamp, edge, crop, main, threshold, feather, square, final_siz
     ratio=min(1,edge/max(final_size));target=(max(1,round(final_size[0]*ratio)),max(1,round(final_size[1]*ratio)))
     return im.resize(target,Image.Resampling.BILINEAR)
 
-def render(path, settings, main=False, preview=False, include_logo=True):
+def render(path, settings, main=False, preview=False, include_logo=True, background=True):
+    """Render one photo. ``background=False`` skips background removal (the light preview)."""
     settings.validate(require_logo=include_logo and (not main or settings.main_logo=='Yes'))
     final=canvas_size(path,settings,main)
     crop=crop_for(path,settings) if main else None
     if preview:
-        im=_base_preview(_stamp(path),int(settings.preview_edge),crop,main,int(settings.white_threshold),int(settings.white_feather),settings.square,final,settings.crop_aspect,settings.background_mode,settings.background_colour,settings.background_apply_all,settings.background_engine,int(settings.background_threshold),int(settings.background_grow),int(settings.background_edge_softness),int(settings.background_mainshot_trim)).copy()
+        im=_base_preview(_stamp(path),int(settings.preview_edge),crop,main,int(settings.white_threshold),int(settings.white_feather),settings.square,final,settings.crop_aspect,settings.background_mode,settings.background_colour,settings.background_apply_all,settings.background_engine,int(settings.background_threshold),int(settings.background_grow),int(settings.background_edge_softness),int(settings.background_mainshot_trim),bool(background)).copy()
     else:
         im=load_image(path)
-        use_smart=settings.background_mode=='smart_subject' and (main or settings.background_apply_all=='Yes')
+        use_smart=background and settings.background_mode=='smart_subject' and (main or settings.background_apply_all=='Yes')
         if use_smart:
             im=smart_remove_background(im,int(settings.white_feather),settings.background_engine,int(settings.background_threshold),int(settings.background_grow),int(settings.background_edge_softness),int(settings.background_mainshot_trim) if main else 0)
             if main:im=decontaminate_white_matte(im)
             else:im=solid_background(im,settings.background_colour)
-        elif main:
+        elif main and background:
             # Keep source detail for the crop but avoid processing unnecessarily large canvases.
             x0,y0,x1,y1=crop
             ratio=min(1,int(settings.longest_edge)/max(im.width*(x1-x0),im.height*(y1-y0)))

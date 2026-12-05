@@ -6,6 +6,7 @@ from dataclasses import asdict, fields
 from PIL import Image, ImageTk, ImageOps
 from core import Settings, SUPPORTED, load_image, render, choose_local, choose_ai, export_batch
 from shopify_api import Shopify, request_access_token
+from theme import apply_theme, CANVAS
 
 DATA=Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.config')))/'AtlasPhotoStudio'
 DATA.mkdir(parents=True,exist_ok=True)
@@ -14,7 +15,7 @@ CONFIG=DATA/'settings.json'
 class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title('Atlas Tools | Photo Studio'); self.geometry('1380x920'); self.minsize(1120,760)
-        self.configure(bg='#101216'); self.events=queue.Queue(); self.busy=False; self.photos=[]; self.exports=[]; self.export_signature=None; self.product=None; self.products=[]; self.watch_seen={}; self.watch_stable={}
+        self.configure(bg=CANVAS); self.events=queue.Queue(); self.busy=False; self.photos=[]; self.exports=[]; self.export_signature=None; self.product=None; self.products=[]; self.watch_seen={}; self.watch_stable={}
         try: saved=json.loads(CONFIG.read_text(encoding='utf-8'))
         except (OSError,ValueError): saved={}
         valid={f.name for f in fields(Settings)}; self.settings=Settings(**{k:v for k,v in saved.items() if k in valid})
@@ -23,20 +24,17 @@ class App(tk.Tk):
         self.name=tk.StringVar(value='Atlas Tools TCT Router Bit 3F 8x22 ZrN'); self.view=tk.StringVar(value='Main'); self.status=tk.StringVar(value='Choose your edited photos and logo to begin.')
         self.client_id=tk.StringVar(); self.client_secret=tk.StringVar(); self.token=tk.StringVar(); self.ai_key=tk.StringVar(); self.search=tk.StringVar(); self.selected=tk.BooleanVar(value=True)
         self.load_secrets()
-        style=ttk.Style(self); style.theme_use('clam')
-        style.configure('.',background='#171a20',foreground='#edf0f5',fieldbackground='#252a33',font=('Segoe UI',10))
-        style.configure('TButton',padding=(12,8),background='#303743'); style.map('TButton',background=[('active','#485262')])
-        style.configure('Gold.TButton',background='#d7ac46',foreground='#111111',font=('Segoe UI',10,'bold'))
-        style.configure('TNotebook.Tab',padding=(15,9)); style.configure('Treeview',rowheight=31,background='#20242c',fieldbackground='#20242c'); style.map('Treeview',background=[('selected','#665326')])
-        header=ttk.Frame(self,padding=(22,17)); header.pack(fill='x')
-        ttk.Label(header,text='ATLAS TOOLS',font=('Segoe UI',18,'bold'),foreground='#e0b64c').pack(side='left')
-        ttk.Label(header,text='PHOTO STUDIO',font=('Segoe UI',16)).pack(side='left',padx=18)
-        ttk.Label(header,text='PREPARE  /  REVIEW  /  PUBLISH',foreground='#aeb6c3').pack(side='right')
+        apply_theme(self)
+        # Compact application header (Atlas Design System v1.2: no marketing hero in working screens).
+        header=ttk.Frame(self,padding=(20,6),style='Canvas.TFrame'); header.pack(fill='x')
+        ttk.Label(header,text='ATLAS TOOLS',style='Brand.TLabel').pack(side='left')
+        ttk.Label(header,text='PHOTO & VIDEO STUDIO',style='Product.TLabel').pack(side='left',padx=16)
+        ttk.Label(header,text='PREPARE  /  REVIEW  /  PUBLISH',style='Canvas.TLabel').pack(side='right')
         tabs=ttk.Notebook(self); tabs.pack(fill='both',expand=True,padx=16,pady=(0,10))
-        self.work=ttk.Frame(tabs,padding=14); conn_outer=ttk.Frame(tabs); conn_canvas=tk.Canvas(conn_outer,bg='#171a20',highlightthickness=0); conn_scroll=ttk.Scrollbar(conn_outer,orient='vertical',command=conn_canvas.yview); conn_canvas.configure(yscrollcommand=conn_scroll.set); conn_scroll.pack(side='right',fill='y'); conn_canvas.pack(side='left',fill='both',expand=True); self.conn=ttk.Frame(conn_canvas,padding=24); conn_window=conn_canvas.create_window((0,0),window=self.conn,anchor='nw'); self.conn.bind('<Configure>',lambda e:conn_canvas.configure(scrollregion=conn_canvas.bbox('all'))); conn_canvas.bind('<Configure>',lambda e:conn_canvas.itemconfigure(conn_window,width=e.width))
+        self.work=ttk.Frame(tabs,padding=14,style='Canvas.TFrame'); conn_outer=ttk.Frame(tabs,style='Canvas.TFrame'); conn_canvas=tk.Canvas(conn_outer,bg=CANVAS,highlightthickness=0); conn_scroll=ttk.Scrollbar(conn_outer,orient='vertical',command=conn_canvas.yview); conn_canvas.configure(yscrollcommand=conn_scroll.set); conn_scroll.pack(side='right',fill='y'); conn_canvas.pack(side='left',fill='both',expand=True); self.conn=ttk.Frame(conn_canvas,padding=24,style='Canvas.TFrame'); conn_window=conn_canvas.create_window((0,0),window=self.conn,anchor='nw'); self.conn.bind('<Configure>',lambda e:conn_canvas.configure(scrollregion=conn_canvas.bbox('all'))); conn_canvas.bind('<Configure>',lambda e:conn_canvas.itemconfigure(conn_window,width=e.width))
         tabs.add(self.work,text='Photo workspace'); tabs.add(conn_outer,text='Connections & setup')
         self.build_workspace(); self.build_connections()
-        ttk.Label(self,textvariable=self.status,padding=(20,10),foreground='#e0b64c').pack(fill='x')
+        ttk.Label(self,textvariable=self.status,padding=(20,10),style='Status.TLabel').pack(fill='x')
         self.after(100,self.pump); self.after(2500,self.poll_watch)
         self.protocol('WM_DELETE_WINDOW',self.close)
     def load_secrets(self):

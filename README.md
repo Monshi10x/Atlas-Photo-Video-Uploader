@@ -1,4 +1,4 @@
-# Atlas Tools Photo & Video Studio 6.0 — Windows
+# Atlas Tools Photo & Video Studio 6.1 — Windows
 
 ## Install or upgrade
 
@@ -11,6 +11,8 @@ This is the runnable desktop app and Python source, not a prebuilt EXE. **BUILD_
 
 ## What's new and how to use it
 
+Read **WHATS_NEW_v6.1.md** for the faster light preview, the **View edit** button (full edit and background removal for the selected photo only), cached background masks, and the Atlas Tools Design System v1.2 interface.
+
 Read **WHATS_NEW_v6.md** for robust multi-band tracking, captured reference geometry masks, Hybrid mode, continuous subpixel rendering and a fixed vertical second pass.
 
 Read **WHATS_NEW_v5.2.md** for the second pass on completed first-pass footage, residual-jitter controls and pass comparison. Read **WHATS_NEW_v5.1.md** for precision shaft lock, the supplied MVI_5090 settings and before/after video. Read **WHATS_NEW_v5.md** for the shared photo/video colour editor, presets and automatic importable settings sidecars. Read **WHATS_NEW_v4.md** for stabilization, Smart Aim Mask and video background masking/transparent export. Read **WHATS_NEW_v3.md** for the numbered workflow, aspect-locked crop handles and the new video-loop editor. **WHATS_NEW_v2.md** covers naming blocks, pixel logo coordinates, transparent-background removal and cached previews.
@@ -22,11 +24,12 @@ Colour Studio now includes a **Background** tab. Enable smart router-bit detecti
 1. **Add edited photos** or **Add folder** for one product.
 2. Connect Shopify in **Connections & setup**, then search/select the product in step 1 at the top of **Photo workspace**. Or enter the basic name manually for export-only work.
 3. Click **Suggest 5 locally** or **AI: choose angles**, then review selected views. Double-click rows to include/exclude. Use the arrows to order them and edit their view labels.
-4. The first included photo is the transparent mainshot. Click **Edit mainshot crop**, draw a rectangle around the cutting end, then **Show finished preview**. Use the **Mainshot crop** tab for source-pixel crop fields and white-removal settings. Default aspect is 1:1. Drag corners to resize, drag inside to move, or choose Freehand for an unlocked rectangle.
-5. In **Logo**, choose a transparent PNG logo and set **X px/Y px**, size and opacity. Logo X/Y=0/0 is the top-left. The first image's logo is off by default; enable it in Mainshot crop if wanted.
-6. Click **Configure filename & alt-text blocks** to add/remove/reorder/disable custom prefixes, basic name, sequence, view and postfix blocks. Save your defaults. The mainshot always ends with **MAINSHOT CLOSEUP** in both names.
-7. Click **Export selected** and review the actual files using **Open exports**. First image is always transparent PNG; other images follow export settings.
-8. Click **Approve & upload** to attach the batch to the selected existing Shopify product. It shows the product/store before publishing. Existing images are retained after the new images. This app does not create product listings.
+4. Selecting a photo shows a fast light preview (crop, logo, colour). Click **View edit** to see the full edit, including background removal, for that photo only.
+5. The first included photo is the transparent mainshot. Click **Edit mainshot crop**, draw a rectangle around the cutting end, then **Show finished preview**. Use the **Mainshot crop** tab for source-pixel crop fields and white-removal settings. Default aspect is 1:1. Drag corners to resize, drag inside to move, or choose Freehand for an unlocked rectangle.
+6. In **Logo**, choose a transparent PNG logo and set **X px/Y px**, size and opacity. Logo X/Y=0/0 is the top-left. The first image's logo is off by default; enable it in Mainshot crop if wanted.
+7. Click **Configure filename & alt-text blocks** to add/remove/reorder/disable custom prefixes, basic name, sequence, view and postfix blocks. Save your defaults. The mainshot always ends with **MAINSHOT CLOSEUP** in both names.
+8. Click **Export selected** and review the actual files using **Open exports**. First image is always transparent PNG; other images follow export settings.
+9. Click **Approve & upload** to attach the batch to the selected existing Shopify product. It shows the product/store before publishing. Existing images are retained after the new images. This app does not create product listings.
 
 ## Settings
 

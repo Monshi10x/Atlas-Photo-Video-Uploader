@@ -8,15 +8,15 @@ from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageTk, ImageDraw
 from legacy_ui import App as BaseApp, CONFIG
 from core import (Settings, SUPPORTED, load_proxy, render, source_size, canvas_size,
-                  crop_for, logo_geometry, build_name, parse_blocks, remove_white)
+                  crop_for, logo_geometry, build_name, parse_blocks, remove_white, background_applies)
 
-GOLD='#f5a900'; BG='#050505'; PANEL='#111111'; INK='#ffffff'; MUTED='#a9a9a9'
+from theme import GOLD, BG, PANEL, INK, MUTED, PREVIEW, style_toplevel
 
 class BlockEditor(tk.Toplevel):
     def __init__(self,app):
-        super().__init__(app);self.app=app;self.title('Image names & alt text • Block builder');self.geometry('900x650');self.configure(bg=BG);self.transient(app)
+        super().__init__(app);self.app=app;self.title('Image names & alt text • Block builder');self.geometry('900x650');style_toplevel(self);self.transient(app)
         self.blocks={k:parse_blocks(app.vars[k].get()) for k in ('filename_blocks','alt_blocks')};self.trees={}
-        ttk.Label(self,text='BUILD YOUR IMAGE NAMES',font=('Segoe UI',18,'bold'),foreground=GOLD).pack(anchor='w',padx=20,pady=(20,5))
+        ttk.Label(self,text='BUILD YOUR IMAGE NAMES',style='Heading.TLabel').pack(anchor='w',padx=20,pady=(20,5))
         ttk.Label(self,text='Order blocks from left to right. Add text before the name for a prefix, or after it for a postfix.').pack(anchor='w',padx=20)
         tabs=ttk.Notebook(self);tabs.pack(fill='both',expand=True,padx=20,pady=14)
         for key,title in [('filename_blocks','Filename'),('alt_blocks','Alt text')]:
@@ -84,25 +84,10 @@ class BlockEditor(tk.Toplevel):
 class App(BaseApp):
     def __init__(self):
         self.preview_queue=queue.Queue();self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='atlas-preview');self.preview_future=None;self.preview_id=0;self.crop_mode=False;self.drag_start=None
+        # Only this photo gets the full (slow) edit; every other photo shows the light preview.
+        self.edit_view_path=None
         super().__init__();self.title('Atlas Tools | Photo Studio 2.0');self.geometry('1450x960');self.minsize(1120,780)
-        style=ttk.Style(self)
-        style.configure('.',background=PANEL,foreground=INK,fieldbackground='#1e1e1e',font=('Segoe UI',10))
-        style.configure('TButton',background='#222222',foreground=INK,padding=(10,8),borderwidth=1)
-        style.map('TButton',background=[('active','#363636')])
-        style.configure('Gold.TButton',background=GOLD,foreground=BG,font=('Segoe UI',10,'bold'))
-        style.map('Gold.TButton',background=[('active','#ffbd32')],foreground=[('active',BG)])
-        style.configure('TNotebook',background=BG,borderwidth=0)
-        style.configure('TNotebook.Tab',background='#191919',foreground=INK,padding=(18,10));style.map('TNotebook.Tab',background=[('selected',GOLD)],foreground=[('selected',BG)])
-        style.configure('Treeview',background='#151515',fieldbackground='#151515',rowheight=34)
-        style.configure('Treeview.Heading',background='#242014',foreground=GOLD,font=('Segoe UI',10,'bold'))
-        style.map('Treeview',background=[('selected','#4b3510')],foreground=[('selected',INK)])
-        self.configure(bg=BG)
-        def recolour(w):
-            try:
-                if str(w.cget('foreground')) in ('#e0b64c','#d7ac46'):w.configure(foreground=GOLD)
-            except tk.TclError:pass
-            for child in w.winfo_children():recolour(child)
-        recolour(self)
+        # Styling comes from theme.apply_theme (called in legacy_ui) using Atlas Design System v1.2 tokens.
         # Reserve the status line before allowing the notebook to expand.
         status_widget=self.winfo_children()[-1];status_widget.pack_configure(side='bottom',before=self.work.master)
         self.vars['shop'].trace_add('write',lambda *a:self.schedule_domain_save())
@@ -210,6 +195,8 @@ class App(BaseApp):
     def is_main(self,path):return path==self.main_path()
     def on_select(self,e=None):
         if self.crop_mode:self.crop_mode=False
+        i=self.current()
+        if i is None or self.photos[i]['path']!=self.edit_view_path:self.edit_view_path=None
         super().on_select(e);self.update_names();self.sync_crop_fields()
     def update_names(self):
         if not hasattr(self,'name_example'):return
@@ -228,18 +215,21 @@ class App(BaseApp):
     def preview(self):
         if not hasattr(self,'canvas'):return
         self.update_names();i=self.current();self.preview_id+=1;request=self.preview_id
-        if i is None:self.canvas.delete('all');self.canvas.create_text(220,110,text='ADD EDITED PHOTOS TO BEGIN',fill=GOLD,font=('Segoe UI',12,'bold'));return
-        try:s=self.get_settings();path=self.photos[i]['path'];main=self.is_main(path);crop_mode=self.crop_mode
+        if i is None:self.canvas.delete('all');self.canvas.create_text(220,110,text='ADD EDITED PHOTOS TO BEGIN',fill=GOLD,font=('Arial',12,'bold'));return
+        try:
+            s=self.get_settings();path=self.photos[i]['path'];main=self.is_main(path);crop_mode=self.crop_mode
+            heavy=background_applies(s,main);full=not heavy or self.edit_view_path==path
         except Exception as e:self.summary.configure(text=str(e));return
+        if heavy and full and not crop_mode:self.summary.configure(text=f'Computing edit for {Path(path).name}…')
         if self.preview_future and not self.preview_future.running():self.preview_future.cancel()
         def work():
             start=time.perf_counter()
             try:
-                im=load_proxy(path,int(s.preview_edge)) if crop_mode else render(path,s,main=main,preview=True)
-                result=(im,canvas_size(path,s,main),time.perf_counter()-start,main,crop_mode,None)
+                im=load_proxy(path,int(s.preview_edge)) if crop_mode else render(path,s,main=main,preview=True,background=full)
+                result=(im,canvas_size(path,s,main),time.perf_counter()-start,main,crop_mode,None,full)
             except Exception as e:
-                try:result=(load_proxy(path,int(s.preview_edge)),canvas_size(path,s,main),0,main,crop_mode,str(e))
-                except Exception as inner:result=(None,None,0,main,crop_mode,str(inner))
+                try:result=(load_proxy(path,int(s.preview_edge)),canvas_size(path,s,main),0,main,crop_mode,str(e),full)
+                except Exception as inner:result=(None,None,0,main,crop_mode,str(inner),full)
             self.preview_queue.put((request,path,result))
         self.preview_future=self.pool.submit(work)
     def checker(self,size):
@@ -253,13 +243,16 @@ class App(BaseApp):
             while True:
                 request,path,result=self.preview_queue.get_nowait()
                 if request!=self.preview_id:continue
-                im,final,elapsed,main,mode,error=result
+                im,final,elapsed,main,mode,error,full=result
                 if im is None:self.summary.configure(text=error);continue
                 im.thumbnail((max(100,self.canvas.winfo_width()-24),max(80,self.canvas.winfo_height()-24)),Image.Resampling.BILINEAR)
                 self.preview_bounds=((self.canvas.winfo_width()-im.width)//2,(self.canvas.winfo_height()-im.height)//2,im.width,im.height)
                 self.preview_final=final;self.canvas.delete('all');self.preview_image=ImageTk.PhotoImage(Image.alpha_composite(self.checker(im.size),im))
                 x,y,w,h=self.preview_bounds;self.canvas.create_image(x,y,anchor='nw',image=self.preview_image)
-                self.summary.configure(text=error or (('CROP ORIGINAL' if mode else 'MAINSHOT PNG' if main else 'LOGO PREVIEW')+f' • canvas {final[0]} × {final[1]} px • preview {elapsed*1000:.0f} ms'))
+                if mode:label='CROP ORIGINAL'
+                elif not full:label='LIGHT PREVIEW • background removal not shown, press View edit'
+                else:label=('FULL EDIT • MAINSHOT PNG' if main else 'FULL EDIT')
+                self.summary.configure(text=error or (label+f' • canvas {final[0]} × {final[1]} px • preview {elapsed*1000:.0f} ms'))
                 if mode:self.draw_crop(path)
         except queue.Empty:pass
         self.after(60,self.receive_previews)
@@ -306,6 +299,11 @@ class App(BaseApp):
         i=next(i for i,p in enumerate(self.photos) if p['path']==path);self.tree.selection_set(str(i));self.update_idletasks();self.after(20,self.enable_crop)
     def enable_crop(self):self.crop_mode=True;self.sync_crop_fields();self.preview();self.status.set('Drag a rectangle around the tool tip. Then click Show finished preview.')
     def end_crop(self):self.crop_mode=False;self.preview()
+    def view_edit(self):
+        """Compute the full edit (including background removal) for the selected photo only."""
+        i=self.current()
+        if i is None:return
+        self.crop_mode=False;self.edit_view_path=self.photos[i]['path'];self.preview()
     def sync_crop_fields(self):
         i=self.current()
         if i is None or not hasattr(self,'crop_fields'):return

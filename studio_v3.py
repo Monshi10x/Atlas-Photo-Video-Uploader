@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox
 from pathlib import Path
 from studio_v2 import App as V2,BlockEditor,GOLD,MUTED
+from theme import style_listbox,style_canvas,CARD
 from core import crop_for,source_size
 from crop_geometry import RATIOS,fit_ratio,move_box,resize_corner
 from video_ui_v4 import VideoPanel
@@ -12,8 +13,6 @@ class App(V2):
     def __init__(self):
         self.crop_gesture=None;self.live_crop=None
         super().__init__();self.title('Atlas Tools | Photo & Video Studio 4.0');self.geometry('1480x1050');self.minsize(1180,850)
-        style=ttk.Style(self);style.configure('Step.TLabelframe',background='#111111',bordercolor='#3a3324',borderwidth=1,relief='solid');style.configure('Step.TLabelframe.Label',foreground=GOLD,font=('Segoe UI',11,'bold'))
-        style.map('TCombobox',fieldbackground=[('readonly','#1e1e1e')],foreground=[('readonly','#ffffff')],selectbackground=[('readonly','#4b3510')])
         tabs=self.work.master;self.video=VideoPanel(tabs,self);tabs.insert(1,self.video,text='Video loop studio')
     def group(self,parent,title):return ttk.LabelFrame(parent,text=title,padding=10,style='Step.TLabelframe')
     def build_workspace(self):
@@ -22,11 +21,11 @@ class App(V2):
         ttk.Label(row,text='Title / sku:CODE').pack(side='left',padx=(0,8));ttk.Entry(row,textvariable=self.search,width=36).pack(side='left',fill='x',expand=True)
         ttk.Button(row,text='Search Shopify',command=self.find_products).pack(side='left',padx=8)
         ttk.Button(row,text='Use selected product',command=self.use_product).pack(side='left')
-        self.product_list=tk.Listbox(match,height=2,bg='#1d1d1d',fg='white',selectbackground='#4b3510',exportselection=False,font=('Segoe UI',10));self.product_list.pack(fill='x',pady=5);self.product_list.bind('<Double-1>',lambda e:self.use_product())
+        self.product_list=style_listbox(tk.Listbox(match,height=2,exportselection=False));self.product_list.pack(fill='x',pady=5);self.product_list.bind('<Double-1>',lambda e:self.use_product())
         self.product_label=ttk.Label(match,text='Upload target: none selected • connect Shopify in Connections & setup',foreground=GOLD);self.product_label.pack(anchor='w')
         self.row_entry(match,'Basic product name',self.name)
         body=ttk.Panedwindow(self.work,orient='horizontal');body.pack(fill='both',expand=True)
-        left=ttk.Frame(body);right=ttk.Frame(body);body.add(left,weight=2);body.add(right,weight=3)
+        left=ttk.Frame(body,style='Canvas.TFrame');right=ttk.Frame(body,style='Canvas.TFrame');body.add(left,weight=2);body.add(right,weight=3)
         views=self.group(left,'02 / IMPORT, SELECT & ORDER PHOTOS');views.pack(fill='both',expand=True,padx=(0,8))
         row=ttk.Frame(views);row.pack(fill='x')
         for label,cmd in [('Add photos',self.add_photos),('Add folder',self.add_folder),('Suggest 5',lambda:self.suggest(False)),('AI angles',lambda:self.suggest(True))]:ttk.Button(row,text=label,command=cmd).pack(side='left',padx=(0,4))
@@ -47,8 +46,9 @@ class App(V2):
         row=ttk.Frame(crop);row.pack(fill='x')
         ttk.Button(row,text='Edit mainshot crop',command=self.start_crop).pack(side='left')
         ttk.Button(row,text='Finished preview',command=self.end_crop).pack(side='left',padx=6)
+        ttk.Button(row,text='View edit',command=self.view_edit).pack(side='left')
         ttk.Label(row,text='Aspect').pack(side='left',padx=(8,5));combo=ttk.Combobox(row,textvariable=self.vars['crop_aspect'],values=list(RATIOS),state='readonly',width=10);combo.pack(side='left');combo.bind('<<ComboboxSelected>>',lambda e:self.change_aspect())
-        self.canvas=tk.Canvas(crop,bg='#080808',height=240,highlightthickness=0);self.canvas.pack(fill='both',expand=True,pady=6)
+        self.canvas=style_canvas(tk.Canvas(crop,height=240));self.canvas.pack(fill='both',expand=True,pady=6)
         self.canvas.bind('<Configure>',lambda e:self.schedule_preview());self.canvas.bind('<Button-1>',self.pointer_down);self.canvas.bind('<B1-Motion>',self.pointer_move);self.canvas.bind('<ButtonRelease-1>',self.pointer_up)
         crop_footer=ttk.Frame(crop);crop_footer.pack(side='bottom',fill='x',before=self.canvas)
         self.summary=ttk.Label(crop_footer,text='Drag inside the crop to move it; drag corner handles to resize.',foreground=MUTED);self.summary.pack(anchor='w')
@@ -99,7 +99,7 @@ class App(V2):
         coords=[x+box[0]*w,y+box[1]*h,x+box[2]*w,y+box[3]*h]
         self.canvas.create_rectangle(*coords,outline=GOLD,width=2,tags='crop')
         x0,y0,x1,y1=coords
-        for px,py in [(x0,y0),(x1,y0),(x1,y1),(x0,y1)]:self.canvas.create_rectangle(px-5,py-5,px+5,py+5,fill=GOLD,outline='#111111',tags='crop')
+        for px,py in [(x0,y0),(x1,y0),(x1,y1),(x0,y1)]:self.canvas.create_rectangle(px-5,py-5,px+5,py+5,fill=GOLD,outline=CARD,tags='crop')
     def pointer_down(self,e):
         if not self.crop_mode:return super().pointer_down(e)
         if self.busy or not hasattr(self,'preview_bounds'):return
