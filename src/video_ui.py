@@ -208,6 +208,7 @@ class VideoPanel(ttk.Frame):
         row = ttk.Frame(card); row.pack(fill='x', pady=(6, 0))
         for text, cmd in [('Play across join', lambda: self.play(True)), ('Play loop', lambda: self.play(False)), ('Stop', self.stop)]:
             ttk.Button(row, text=text, command=cmd).pack(side='left', padx=(0, 8))
+        ttk.Button(row, text='Preview Full Output', command=lambda: __import__('full_output').video(self)).pack(side='right')
 
         self.build_steps(self.step2, self.step3)
         self.set_loop_state(False)
@@ -274,7 +275,11 @@ class VideoPanel(ttk.Frame):
     def open(self):
         if self.app.busy: return
         path = filedialog.askopenfilename(title='Open original rotating product video', filetypes=[('Video', '*.mp4 *.mov *.m4v *.avi *.mkv *.webm')])
-        if not path: return
+        if path: self.open_path(path)
+
+    def open_path(self, path):
+        """Open a source video (also used when a saved project is restored)."""
+        if self.app.busy: return
         self.stop(redraw=False)
 
         def done(clip):
@@ -601,6 +606,7 @@ class VideoPanel(ttk.Frame):
         def done(info):
             self.video_export = info; self.video_export_signature = signature
             self.app.status.set(f'Exported {Path(info["file"]).name} • {info["output_frames"]} frames • {info["bytes"] / 1e6:.2f} MB')
+            self.app.after_export()
             if then: self.after_idle(then)
         self.app.run_job('Grading, exporting and verifying the loop…', work, done)
 

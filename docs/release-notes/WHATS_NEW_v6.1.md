@@ -48,6 +48,38 @@ Step 4 has a **Proportion** choice: Free, 1:1 Square, 16:9 Wide, 9:16 Tall, 4:3,
   - The preview and the export use the same placement code.
 - The proportion and logo corner are remembered between sessions. The default, Free with the logo top left, works exactly as before.
 
+## Projects (.AtlasPhotoStudio)
+
+Every photo or video export also saves the project as `<product name>.AtlasPhotoStudio` in the export folder. Double-clicking that file opens the app with the work restored. There are also **Open project…** and **Save project** buttons in the header.
+
+**What it stores:** references to the source photos, the source video and the logo (path, size and modified time), never copies, so a project is only a few kilobytes. It also keeps:
+- the photo list, views, order and selection, and the mainshot crops
+- every export, naming and colour setting
+- the chosen Shopify product
+- the video steps 1–4
+
+**Moved or missing files:** opening a project searches the project's folder and the folder above it, including subfolders. Files are matched by name, preferring the same size. Anything still missing is listed, and you can pick folders to search. Files whose size changed since the save are reported in the status bar.
+
+**Restoring the video:** the app reopens the source video and recomputes step 1 (the loop cut, at the saved frame rate and working size) and step 2 (steadying). Step 3 settings and step 4 (proportion, crop, logo) are restored too. Background removal can take minutes, so step 3 is applied again only when you click **Apply step 3**; the status bar says when that's needed, and also when a shaft-lock second pass needs running again.
+
+**Opening on double-click:** on start-up the app registers `.AtlasPhotoStudio` for the current Windows user (HKCU; no admin rights needed), so double-clicking a project opens it.
+
+## Preview Full Output
+
+**Preview Full Output** renders one item through the real export pipeline at full export size and opens it in a pop-up. Fit, 100 % and 200 % zoom are available, along with mouse-wheel zoom and drag to pan, and transparency shows over a checkerboard. Use it to judge edges, grading and the logo, which the fast low-resolution previews can hide.
+
+- **Photos (step 04):** the selected photo at its exact export size, after PNG/JPEG encoding, with the file size shown.
+- **Video (preview card):** the current frame at the export size, with crop, grade and logo. If background removal is ticked but step 3 isn't applied yet, or its settings have changed, the step 3 settings are tried on that one frame. That checks them before running the whole loop.
+
+## Container styling
+
+Cards follow the supplied product-description styling:
+- 16 px rounded corners, a 1 px black edge and #161616 fill
+- an `inset 0 1px 2px rgba(255,255,255,.5)` top highlight
+- a `5px 8px 10px rgba(0,0,0,.5)` drop shadow
+
+Buttons and the selected tab are the lighter front-level containers: #2a2a2a chips with the same edge, highlight and a smaller drop shadow. Hovering a secondary button tints it gold. On the near-black app background the drop shadow is subtle by nature.
+
 ## Connect Shopify
 
 Step 01 (*Match the Shopify product*) shows a green **Connect Shopify** button whenever there's no valid 24-hour access token.

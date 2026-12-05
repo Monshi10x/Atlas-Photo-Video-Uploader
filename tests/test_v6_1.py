@@ -1,5 +1,5 @@
 """v6.1: light previews, cached background masks and the Design System theme."""
-import sys, tempfile, unittest
+import json, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 import numpy as np
@@ -188,6 +188,26 @@ class LoopCutTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
+
+    def test_full_output_frame_matches_export(self):
+        import imageio_ffmpeg as ff
+        from video_core import VideoClip
+        from colour_video import export_colour_loop, output_frame
+        clip = VideoClip(self.source)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                logo = Path(tmp) / 'logo.png'; Image.new('RGBA', (40, 20), (255, 0, 0, 255)).save(logo)
+                args = ({'contrast': 20}, (20, 10, 120, 100), 128, str(logo), 20, 6, 6, 100)
+                out = Path(tmp) / 'loop.mp4'
+                export_colour_loop(clip, 0, 30, out, *args, logo_corner='Bottom right')
+                im = output_frame(clip, 5, *args, logo_corner='Bottom right')
+                gen = ff.read_frames(str(out), pix_fmt='rgb24'); meta = next(gen)
+                frames = [np.frombuffer(d, np.uint8).reshape(meta['size'][1], meta['size'][0], 3) for d in gen]
+                self.assertEqual(im.size, tuple(meta['size']))
+                diff = np.abs(np.asarray(im.convert('RGB'), np.int16) - frames[5].astype(np.int16))
+                self.assertLess(diff.mean(), 4)                    # only H.264 / 4:2:0 differences
+        finally:
+            clip.close()
 
     def test_cut_keeps_frames_and_grid(self):
         from video_core import VideoClip, trim_clip
@@ -492,6 +512,53 @@ class VideoProportionTests(unittest.TestCase):
             im = np.asarray(video_ui.render_frame(clip, 0, params))
             ys, xs = np.nonzero(im[:, :, 0] > 128)
             self.assertEqual((xs.min(), xs.max(), ys.min(), ys.max()), (350, 389, 70, 89))
+
+
+class ProjectTests(unittest.TestCase):
+    def data(self, root):
+        import project
+        photos = [root / 'a' / 'one.jpg', root / 'a' / 'two.jpg']
+        for p in photos: p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(b'x' * 10)
+        return {'format': project.FORMAT, 'version': 1, 'settings': {'crop_boxes': json.dumps({str(photos[0]): [0, 0, 1, 1]}), 'logo_path': ''},
+                'photos': [{'file': project.ref(p), 'view': 'V', 'use': True} for p in photos], 'logo': None, 'video': None}
+
+    def test_relink_moved_files_and_crop_boxes(self):
+        import project, shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); data = self.data(root); old = data['photos'][0]['file']['path']
+            shutil.move(str(root / 'a'), str(root / 'b' / 'c'))
+            self.assertEqual(len(project.missing(data)), 2)
+            self.assertEqual(project.relink(data, root), 2); self.assertEqual(project.missing(data), [])
+            self.assertTrue(data['photos'][0]['file']['path'].endswith(str(Path('b/c/one.jpg'))))
+            boxes = json.loads(data['settings']['crop_boxes'])
+            self.assertNotIn(old, boxes); self.assertIn(data['photos'][0]['file']['path'], boxes)
+
+    def test_relink_prefers_same_size(self):
+        import project
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); data = self.data(root)
+            for p in (root / 'a').iterdir(): p.unlink()
+            (root / 'x').mkdir(); (root / 'x' / 'one.jpg').write_bytes(b'y' * 3)
+            (root / 'y').mkdir(); (root / 'y' / 'one.jpg').write_bytes(b'z' * 10)
+            project.relink(data, root)
+            self.assertIn(str(Path('y/one.jpg')), data['photos'][0]['file']['path'])
+
+    def test_load_rejects_other_files(self):
+        import project
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / 'x.AtlasPhotoStudio'; bad.write_text('{"hello": 1}')
+            with self.assertRaisesRegex(ValueError, 'not an Atlas'): project.load(bad)
+
+
+class ContainerStyleTests(unittest.TestCase):
+    def test_inset_highlight_and_offset_shadow(self):
+        from theme_render import Recipe, Shadow, render
+        r = Recipe(16, [(0, '#000000'), (1, '#161616')], [Shadow(5, 8, 10, 0, (0, 0, 0, 128))], insets=[Shadow(0, 1, 2, 0, (255, 255, 255, 128))])
+        im = render(r, (100, 60), (6, 3, 16, 19))
+        top = im.getpixel((56, 3 + 1)); middle = im.getpixel((56, 3 + 30))
+        self.assertGreater(top[0], middle[0] + 20)               # white highlight along the top edge
+        self.assertEqual(im.getpixel((56, 3))[:3], (0, 0, 0))    # 1px black edge
+        self.assertGreater(im.getpixel((6 + 100 + 6, 3 + 60 + 6))[3], im.getpixel((2, 1))[3])   # shadow falls right/below
 
 
 if __name__ == '__main__':

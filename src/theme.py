@@ -16,7 +16,9 @@ from theme_render import Recipe, Shadow, render, draw_mark, glint, rgba, mix
 # Colours (tokens.json -> colors / frames.typeCard)
 CANVAS = '#050505'        # main canvas
 PREVIEW = '#030303'       # image preview wells
-CARD = '#111111'          # primary container (Shop by Type card)
+CARD = '#161616'          # primary (dark) container
+CHIP = '#2a2a2a'          # front-level containers: buttons, selected tab
+EDGE = '#000000'          # 1px container edge
 FIELD = '#0b0b0b'         # input background
 BORDER = '#333333'        # primary container / field border
 WARM_BORDER = '#3a3324'   # secondary panels only
@@ -66,7 +68,8 @@ def body_font(size=10, weight='normal'):
 
 
 # --- Surface recipes (atlas.css / tokens.json frames) --------------------------------
-CARD_MARGINS = (8, 3, 8, 12)   # room around each card for its drop shadow (left, top, right, bottom)
+CARD_MARGINS = (6, 3, 16, 19)  # room around each card for its drop shadow 5px 8px 10px (left, top, right, bottom)
+CARD_RADIUS = 16
 _scale = 1.0
 
 
@@ -90,44 +93,48 @@ def _brighten(colour, k):
 
 
 def _recipes():
-    card_ring = mix(CARD, _W, .035)                       # inset 0 0 0 1px rgba(255,255,255,.035)
     field_top, field_bottom = mix(FIELD_BASE, _W, .035), mix(FIELD_BASE, _W, .008)
     field_ring = ('v', mix(field_top, _W, .025), mix(field_bottom, _W, .025))
-    card_shadow = Shadow(0, 18, 34, 0, rgba('#000000', .36))
+    # Container look: 1px black edge, inset 0 1px 2px rgba(255,255,255,.5) top highlight,
+    # 5px 8px 10px rgba(0,0,0,.5) drop shadow plus a 1px dark halo.
+    highlight = [Shadow(0, 1, 2, 0, rgba(_W, .5))]
+    card_shadow = [Shadow(5, 8, 10, 0, rgba('#000000', .5)), Shadow(0, 0, 1, 0, rgba('#000000', .5))]
+    chip_shadow = [Shadow(2, 3, 4, 0, rgba('#000000', .45)), Shadow(0, 0, 1, 0, rgba('#000000', .45))]
     focus_ring = [(4, 2, GOLD)]                           # 2px outline (offset 2px; CSS uses 3px)
-    primary = lambda top, bottom, glow, **kw: Recipe(8, [(0, GOLD), (1, ('v', top, bottom))],
-                                                   [Shadow(0, 0, 24, 0, rgba(GOLD, glow))], **kw)
-    secondary = lambda fill, **kw: Recipe(8, [(0, GOLD), (1, fill)], **kw)
-    green = lambda top, bottom, glow, **kw: Recipe(8, [(0, GREEN_EDGE), (1, ('v', top, bottom))],
-                                                 [Shadow(0, 0, 24, 0, rgba('#22c55e', glow))], **kw)
+    primary = lambda top, bottom, glow, shadows=chip_shadow, **kw: Recipe(10, [(0, EDGE), (1, ('v', top, bottom))],
+                                                   shadows + ([Shadow(0, 0, 6, 0, rgba(GOLD, glow))] if glow else []), insets=highlight, **kw)
+    secondary = lambda fill, edge=EDGE, shadows=chip_shadow, **kw: Recipe(10, [(0, edge), (1, fill)], shadows, insets=highlight, **kw)
+    green = lambda top, bottom, glow, shadows=chip_shadow, **kw: Recipe(10, [(0, EDGE), (1, ('v', top, bottom))],
+                                                 shadows + ([Shadow(0, 0, 6, 0, rgba('#22c55e', glow))] if glow else []), insets=highlight, **kw)
     field = lambda edge, **kw: Recipe(8, [(0, edge), (1, field_ring), (2, ('v', field_top, field_bottom))], **kw)
+    pressed = [Shadow(1, 1, 2, 0, rgba('#000000', .45))]
     return {
-        'card': Recipe(10, [(0, BORDER), (1, card_ring), (2, CARD)], [card_shadow]),
-        'table': Recipe(10, [(0, WARM_BORDER), (1, CARD)]),
+        'card': Recipe(CARD_RADIUS, [(0, EDGE), (1, CARD)], card_shadow, insets=highlight),
+        'table': Recipe(CARD_RADIUS, [(0, EDGE), (1, CARD)], insets=highlight),
         'primary': primary('#ffc33d', GOLD, .16),
         'primary_hover': primary(_brighten('#ffc33d', 1.04), _brighten(GOLD, 1.04), .26),
-        'primary_pressed': primary(GOLD, GOLD_PRESSED, .16),
+        'primary_pressed': primary(GOLD, GOLD_PRESSED, 0, shadows=pressed),
         'primary_focus': primary('#ffc33d', GOLD, .16, rings=focus_ring),
         'primary_focus_hover': primary(_brighten('#ffc33d', 1.04), _brighten(GOLD, 1.04), .26, rings=focus_ring),
         'primary_disabled': primary('#ffc33d', GOLD, 0, opacity=.55),
         'green': green(GREEN_TOP, GREEN, .18),
         'green_hover': green(_brighten(GREEN_TOP, 1.04), _brighten(GREEN, 1.06), .28),
-        'green_pressed': green(GREEN, GREEN_PRESSED, .18),
+        'green_pressed': green(GREEN, GREEN_PRESSED, 0, shadows=pressed),
         'green_focus': green(GREEN_TOP, GREEN, .18, rings=[(4, 2, GREEN_EDGE)]),
         'green_focus_hover': green(_brighten(GREEN_TOP, 1.04), _brighten(GREEN, 1.06), .28, rings=[(4, 2, GREEN_EDGE)]),
         'green_disabled': green(GREEN_TOP, GREEN, 0, opacity=.55),
-        'secondary': secondary(rgba('#000000', .36)),
-        'secondary_hover': secondary(rgba('#f5b500', .10)),
-        'secondary_pressed': secondary(rgba('#f5b500', .18)),
-        'secondary_focus': secondary(rgba('#000000', .36), rings=focus_ring),
-        'secondary_focus_hover': secondary(rgba('#f5b500', .10), rings=focus_ring),
-        'secondary_disabled': secondary(rgba('#000000', .36), opacity=.55),
+        'secondary': secondary(CHIP),
+        'secondary_hover': secondary(mix(CHIP, GOLD, .10), edge='#3a2c06'),
+        'secondary_pressed': secondary(mix(CHIP, GOLD, .16), edge='#3a2c06', shadows=pressed),
+        'secondary_focus': secondary(CHIP, rings=focus_ring),
+        'secondary_focus_hover': secondary(mix(CHIP, GOLD, .10), edge='#3a2c06', rings=focus_ring),
+        'secondary_disabled': secondary(mix(CHIP, CARD, .5), shadows=[], opacity=.6),
         'field': field(BORDER, shadows=[Shadow(0, 14, 26, 0, rgba('#000000', .18))]),
         'field_focus': field(GOLD, shadows=[Shadow(0, 0, 22, 0, rgba(GOLD, .08))], rings=[(1, 0, rgba(GOLD, .18))]),
         'field_disabled': field(BORDER, opacity=.55),
         'tab': Recipe(8, [(0, (0, 0, 0, 0))]),
         'tab_hover': Recipe(8, [(0, rgba(GOLD, .06))]),
-        'tab_selected': Recipe(8, [(0, '#59431a'), (1, '#211a0d')]),   # app sidebar aria-current
+        'tab_selected': Recipe(10, [(0, EDGE), (1, CHIP)], insets=highlight),   # front-level chip
         'box': Recipe(4, [(0, '#4a4a4a'), (1, FIELD_BASE)]),
         'box_hover': Recipe(4, [(0, GOLD), (1, FIELD_BASE)]),
         'box_on': Recipe(4, [(0, GOLD), (1, ('v', '#ffc33d', GOLD))]),
@@ -310,7 +317,7 @@ def apply_theme(root):
     big = 400                                               # large centre = few tiles; even 34px blur
     for fill, colour in (('canvas', CANVAS), ('card', CARD)):
         _states(style, 'Atlas.Card.%s.border' % fill, images, images.surface('card', (big, big), card_m, on=colour), [],
-                _nine(images, card_m, 14), tuple(px(m + 2) for m in card_m), (px(60), px(60)))
+                _nine(images, card_m, CARD_RADIUS + 4), tuple(px(m + 2) for m in card_m), (px(60), px(60)))
     style.configure('TFrame', background=CARD)
     style.configure('Canvas.TFrame', background=CANVAS)
     style.layout('Card.TFrame', _on('canvas', [('Atlas.Card.canvas.border', {'sticky': 'nswe'})]))
@@ -335,9 +342,9 @@ def apply_theme(root):
     style.configure('Status.TLabel', background=CANVAS, foreground=MUTED)
 
     # --- Buttons: .btn (primary, metallic gold) and .btn.secondary (gold outline) ----
-    btn_m = (4, 4, 4, 4)
+    btn_m = (4, 4, 7, 8)                                    # focus ring + 2px 3px 4px drop shadow
     btn_box = (240, 30)
-    btn_border = (px(4 + 10), px(4 + 14), px(4 + 10), px(4 + 15))
+    btn_border = tuple(px(m + c) for m, c in zip(btn_m, (12, 14, 12, 15)))
     btn_pad = tuple(px(m + 1) for m in btn_m)
     for kind in ('primary', 'secondary', 'green'):
         for fill, colour in (('canvas', CANVAS), ('card', CARD)):
@@ -355,7 +362,7 @@ def apply_theme(root):
     style.configure('Green.TButton', foreground=CANVAS, font=body_font(10, 'bold'))
     style.map('Green.TButton', foreground=[('disabled', '#0b3a1c'), ('active', CANVAS)])
     style.configure('TButton', foreground=TEXT, padding=(px(10), px(4)), anchor='center', font=body_font(10, 'bold'))
-    style.map('TButton', foreground=[('disabled', SOFT)])
+    style.map('TButton', foreground=[('disabled', SOFT), ('active', GOLD)])
     style.configure('Gold.TButton', foreground=CANVAS, font=body_font(10, 'bold'))
     style.map('Gold.TButton', foreground=[('disabled', '#3a2a00'), ('active', CANVAS)])
     # Glyph-only buttons (↺) need a symbol font; Arial lacks some arrows.
@@ -414,7 +421,7 @@ def apply_theme(root):
 
     # --- Tables: .table-wrap (radius 10, #3a3324) with a gold header --------------
     _states(style, 'Atlas.table', images, images.surface('table', (400, 300)), [],
-            (px(12),) * 4, (px(4),) * 4, (px(30), px(30)))
+            (px(CARD_RADIUS + 2),) * 4, (px(5),) * 4, (px(40), px(40)))
     style.layout('Treeview', _on('card', [('Atlas.table', {'sticky': 'nswe', 'children': [
         ('Treeview.padding', {'sticky': 'nswe', 'children': [('Treeview.treearea', {'sticky': 'nswe'})]})]})]))
     style.configure('Treeview', background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=px(28))

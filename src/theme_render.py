@@ -84,6 +84,7 @@ class Recipe:
     shadows: list = field(default_factory=list)
     rings: list = field(default_factory=list)
     opacity: float = 1.0
+    insets: list = field(default_factory=list)   # CSS inset box-shadows, drawn inside the edge
 
 
 def render(recipe, box_size, margins=(0, 0, 0, 0), scale=1.0, fade=True):
@@ -146,6 +147,22 @@ def render(recipe, box_size, margins=(0, 0, 0, 0), scale=1.0, fade=True):
             nxt = layers[n + 1][0] * s
             cover = ImageChops.subtract(cover, _mask(size, (box[0] + nxt, box[1] + nxt, box[2] - nxt, box[3] - nxt), max(0, radius - nxt)))
         _put(out, size, box, radius, paint, cover)
+
+    if recipe.insets:
+        # CSS inset shadow: the colour shows where the padding box is NOT covered by the
+        # shifted, blurred copy of itself (e.g. inset 0 1px 2px white = a top highlight).
+        ins = (layers[-1][0] if layers else 0) * s
+        inner_box = (box[0] + ins, box[1] + ins, box[2] - ins, box[3] - ins)
+        inner = _mask(size, inner_box, max(0, radius - ins))
+        for sh in recipe.insets:
+            sp = sh.spread * s
+            shifted = (inner_box[0] + sh.x * s + sp, inner_box[1] + sh.y * s + sp, inner_box[2] + sh.x * s - sp, inner_box[3] + sh.y * s - sp)
+            hole = _mask(size, shifted, max(0, radius - ins - sp))
+            if sh.blur: hole = hole.filter(ImageFilter.GaussianBlur(sh.blur * s / 2))
+            colour = rgba(sh.colour)
+            cover = ImageChops.multiply(inner, ImageChops.invert(hole)).point(lambda a, k=colour[3]: a * k // 255)
+            layer = Image.new('RGBA', size, (*colour[:3], 0)); layer.putalpha(cover)
+            out.alpha_composite(layer)
 
     if recipe.opacity < 1:
         out.putalpha(out.getchannel('A').point(lambda a: round(a * recipe.opacity)))

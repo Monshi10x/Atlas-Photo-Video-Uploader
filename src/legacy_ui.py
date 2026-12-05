@@ -304,8 +304,11 @@ class App(tk.Tk):
         except Exception as e:messagebox.showerror('Export',str(e)); return
         def done(images):
             self.exports=images; self.export_signature=signature; self.export_includes_logo=include_logo;self.export_all_images=all_images;self.status.set(f'Exported {len(images)} photos without a logo. Ready for upload.' if not include_logo else f'Exported {len(images)} photos with logo. Ready for upload.')
+            self.after_export()
             if then:self.after_idle(then)
         self.run_job('Exporting all photos' if all_images else 'Exporting selected photos',lambda:export_batch(rows,product,settings,include_logo),done)
+    def after_export(self):
+        """Runs after a successful photo or video export (studio_v5 saves the project)."""
     def generate_token(self):
         shop=self.vars['shop'].get(); cid=self.client_id.get(); secret=self.client_secret.get()
         def done(result):

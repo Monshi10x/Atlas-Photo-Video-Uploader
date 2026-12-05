@@ -25,6 +25,51 @@ def logo_box(out_size,mark_size,width_pct,margin_x,margin_y,corner='Top left'):
   y=oh-lh-my if corner.startswith('Bottom') else my
  return max(0,min(ow-lw,x)),max(0,min(oh-lh,y)),lw,lh
 
+def prepare_logo(logo,out_size,logo_width,logo_x,logo_y,opacity,corner):
+ """The logo resized and faded for an ``out_size`` frame, with its position (export and Full Output)."""
+ if corner not in LOGO_CORNERS:raise ValueError('Choose a logo corner.')
+ box=logo.getbbox()
+ if not box:raise ValueError('Logo is empty.')
+ logo=logo.crop(box);lx,ly,lw,lh=logo_box(out_size,logo.size,logo_width,logo_x,logo_y,corner)
+ logo=logo.resize((lw,lh),Image.Resampling.LANCZOS);logo.putalpha(logo.getchannel('A').point(lambda a:round(a*opacity/100)))
+ return logo,lx,ly
+
+def output_size(crop,edge):
+ cw,ch=crop[2],crop[3];scale=min(1,edge/max(cw,ch))
+ return max(2,int(cw*scale)//2*2),max(2,int(ch*scale)//2*2)
+
+def output_frame(clip,index,recipe,crop=None,edge=1080,logo_path='',logo_width=18,logo_x=0,logo_y=0,opacity=100,logo_corner='Top left',background=None):
+ """One frame exactly as the export renders it: full resolution, crop, output size, grade and logo.
+
+ ``background`` (video_background.BackgroundSettings) removes the background from this
+ one frame first, to check step 3 settings before running them on the whole loop."""
+ from core import load_image
+ recipe=validate(recipe);index=int(index)
+ if not 0<=index<clip.count:raise ValueError('Frame is outside this video.')
+ w,h=clip.size;x,y,cw,ch=map(int,crop or (0,0,w,h))
+ if x<0 or y<0 or cw<2 or ch<2 or x+cw>w or y+ch>h:raise ValueError('Crop must fit inside the video.')
+ if not 128<=int(edge)<=3840:raise ValueError('Output edge must be 128–3840.')
+ ow,oh=output_size((x,y,cw,ch),int(edge))
+ vf=f'fps={clip.fps:.8f},trim=start_frame={index}:end_frame={index+1},setpts=PTS-STARTPTS'
+ reader=ffmpeg.read_frames(clip.path,pix_fmt='rgba',bits_per_pixel=32,output_params=['-vf',vf,'-an']);meta=next(reader)
+ try:data=next(reader)
+ except StopIteration:raise ValueError('Could not read that frame.') from None
+ finally:reader.close()
+ fw,fh=meta['size'];frame=np.frombuffer(data,np.uint8).reshape(fh,fw,4)
+ if (fw,fh)!=(w,h):frame=np.asarray(Image.fromarray(frame,'RGBA').resize((w,h),Image.Resampling.BICUBIC))
+ if background is not None:
+  from video_background import _raw_mask,_composite
+  background.validate();rgb=np.ascontiguousarray(frame[:,:,:3]);mask,_=_raw_mask(rgb,background,None)
+  frame=_composite(rgb,mask,background)
+ im=Image.fromarray(np.ascontiguousarray(frame[y:y+ch,x:x+cw]),'RGBA')
+ if im.size!=(ow,oh):im=im.resize((ow,oh),Image.Resampling.BICUBIC)   # ffmpeg's default scaler is bicubic too
+ im=apply_colour(im,recipe)
+ if logo_path:
+  if not 1<=logo_width<=95 or not 0<=opacity<=100:raise ValueError('Invalid logo settings.')
+  logo,lx,ly=prepare_logo(load_image(logo_path),(ow,oh),logo_width,logo_x,logo_y,opacity,logo_corner)
+  im.alpha_composite(logo,(lx,ly))
+ return im
+
 def export_colour_loop(clip,start,end,destination,recipe,crop=None,edge=1080,logo_path='',logo_width=18,logo_x=0,logo_y=0,opacity=100,progress=lambda text:None,sidecar_dir=None,logo_corner='Top left'):
  """``sidecar_dir`` holds the .colour.json and .loop.json files (default: next to the video)."""
  from core import load_image
@@ -38,15 +83,13 @@ def export_colour_loop(clip,start,end,destination,recipe,crop=None,edge=1080,log
  w,h=clip.size;x,y,cw,ch=map(int,crop or (0,0,w,h))
  if x<0 or y<0 or cw<2 or ch<2 or x+cw>w or y+ch>h:raise ValueError('Crop must fit inside the video.')
  if not 128<=int(edge)<=3840:raise ValueError('Output edge must be 128–3840.')
- scale=min(1,edge/max(cw,ch));ow=max(2,int(cw*scale)//2*2);oh=max(2,int(ch*scale)//2*2)
+ ow,oh=output_size((x,y,cw,ch),edge)
  logo=None
  if logo_path:
   if not 1<=logo_width<=95 or not 0<=opacity<=100:raise ValueError('Invalid logo settings.')
   logo=load_image(logo_path);box=logo.getbbox()
   if not box:raise ValueError('Logo is empty.')
-  if logo_corner not in LOGO_CORNERS:raise ValueError('Choose a logo corner.')
-  logo=logo.crop(box);lx,ly,lw,lh=logo_box((ow,oh),logo.size,logo_width,logo_x,logo_y,logo_corner)
-  logo=logo.resize((lw,lh),Image.Resampling.LANCZOS);logo.putalpha(logo.getchannel('A').point(lambda a:round(a*opacity/100)))
+  logo,lx,ly=prepare_logo(logo,(ow,oh),logo_width,logo_x,logo_y,opacity,logo_corner)
  count=end-start;dest.parent.mkdir(parents=True,exist_ok=True)
  with tempfile.TemporaryDirectory(prefix='atlas-colour-export-') as tmp:
   path=Path(tmp)/('render'+ext)
