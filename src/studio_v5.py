@@ -17,7 +17,8 @@ class App(V4):
   ttk.Button(self.header,text='Save project',style='Canvas.TButton',command=self.save_project).pack(side='right',padx=(0,8))
   ttk.Button(self.header,text='Open project…',style='Canvas.TButton',command=self.open_project).pack(side='right',padx=(0,8))
   self.project_file=None
-  self.after(1500,lambda:__import__('threading').Thread(target=project.register_file_type,daemon=True).start())
+  # Per-user Windows setup in the background: .AtlasPhotoStudio file type and the Start-menu shortcut (both with icons).
+  self.after(1500,lambda:__import__('threading').Thread(target=lambda:(project.register_file_type(),__import__('app_icon').ensure_start_menu_shortcut()),daemon=True).start())
   opened=[a for a in sys.argv[1:] if a.lower().endswith(project.EXT.lower())]
   if opened:self.after(700,lambda:self.open_project(opened[0]))
  def colour_source(self):

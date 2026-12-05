@@ -578,6 +578,30 @@ class ProjectTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'not an Atlas'): project.load(bad)
 
 
+class AppIconTests(unittest.TestCase):
+    def test_icon_files_have_every_size(self):
+        from PIL import Image
+        from app_icon import asset
+        for name in ('app.ico', 'project.ico'):
+            with Image.open(asset(name)) as ico:
+                self.assertTrue({(16, 16), (32, 32), (48, 48), (256, 256)} <= set(ico.info['sizes']), name)
+        for size in (16, 32, 48, 256):
+            with Image.open(asset(f'app-{size}.png')) as im:
+                self.assertEqual(im.size, (size, size)); self.assertEqual(im.mode, 'RGBA')
+
+    def test_icon_applies_to_window_and_header(self):
+        import tkinter as tk
+        import app_icon
+        root = tk.Tk(); root.withdraw()
+        try:
+            app_icon.apply_icon(root)
+            self.assertTrue(getattr(root, '_icon_photos', None))
+            mark = app_icon.header_mark(root, 32)
+            self.assertEqual((mark.width(), mark.height()), (32, 32))
+        finally:
+            root.destroy()
+
+
 class ContainerStyleTests(unittest.TestCase):
     def test_inset_highlight_and_offset_shadow(self):
         from theme_render import Recipe, Shadow, render

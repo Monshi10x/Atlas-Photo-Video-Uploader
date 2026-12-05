@@ -164,7 +164,8 @@ def load(path):
 
 # --- Windows file association --------------------------------------------------------------
 def register_file_type():
-    """Open .AtlasPhotoStudio files with this app when double-clicked (per user, no admin).
+    """Open .AtlasPhotoStudio files with this app when double-clicked, and show them with the
+    project icon (per user, no admin).
 
     Only writes the registry when the command differs, so it costs nothing on later starts.
     """
@@ -178,16 +179,28 @@ def register_file_type():
             exe = Path(sys.executable)
             windowed = exe.with_name('pythonw.exe')
             command = f'"{windowed if windowed.is_file() else exe}" "{Path(__file__).with_name("app.py").resolve()}" "%1"'
+        from app_icon import asset
+        icon_file = asset('project.ico')
+        if getattr(sys, 'frozen', False):
+            # The .exe unpacks its files to a temporary folder, so keep a lasting copy of the icon.
+            import os, shutil
+            lasting = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'AtlasPhotoStudio' / 'project.ico'
+            lasting.parent.mkdir(parents=True, exist_ok=True)
+            if not lasting.is_file() or lasting.read_bytes() != icon_file.read_bytes(): shutil.copyfile(icon_file, lasting)
+            icon_file = lasting
+        icon = f'"{icon_file}",0'
         prog = 'AtlasPhotoStudio.Project'
         key = rf'Software\Classes\{prog}\shell\open\command'
+        icon_key = rf'Software\Classes\{prog}\DefaultIcon'
         try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
-                if winreg.QueryValueEx(k, '')[0] == command: return False
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k, winreg.OpenKey(winreg.HKEY_CURRENT_USER, icon_key) as i:
+                if winreg.QueryValueEx(k, '')[0] == command and winreg.QueryValueEx(i, '')[0] == icon: return False
         except OSError:
             pass
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf'Software\Classes\{EXT}') as k: winreg.SetValueEx(k, '', 0, winreg.REG_SZ, prog)
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf'Software\Classes\{prog}') as k: winreg.SetValueEx(k, '', 0, winreg.REG_SZ, 'Atlas Photo Studio project')
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as k: winreg.SetValueEx(k, '', 0, winreg.REG_SZ, command)
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, icon_key) as k: winreg.SetValueEx(k, '', 0, winreg.REG_SZ, icon)
         import ctypes
         ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)   # SHCNE_ASSOCCHANGED
         return True

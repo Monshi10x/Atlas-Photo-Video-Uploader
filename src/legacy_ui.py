@@ -9,6 +9,7 @@ from shopify_api import Shopify, request_access_token, save_token_record, read_t
 from theme import apply_theme, make_glint, throttle_resize, CANVAS
 from lazy import preload
 
+import app_icon
 DATA=Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.config')))/'AtlasPhotoStudio'
 DATA.mkdir(parents=True,exist_ok=True)
 CONFIG=DATA/'settings.json'
@@ -17,6 +18,7 @@ TOKEN_RECORD=DATA/'shopify-token.json'   # shop, expiry and token fingerprint; n
 class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title('Atlas Tools | Photo Studio'); self.geometry('1380x920'); self.minsize(1120,760)
+        app_icon.apply_icon(self)   # window, taskbar and every dialog
         self.configure(bg=CANVAS); self.events=queue.Queue(); self.busy=False; self.photos=[]; self.exports=[]; self.export_signature=None; self.product=None; self.products=[]; self.watch_seen={}; self.watch_stable={}
         try: saved=json.loads(CONFIG.read_text(encoding='utf-8'))
         except (OSError,ValueError): saved={}
@@ -32,6 +34,8 @@ class App(tk.Tk):
         shell=self.shell=ttk.Frame(self,style='Canvas.TFrame'); throttle_resize(self,shell)
         # Compact application header (Atlas Design System v1.2: no marketing hero in working screens).
         header=self.header=ttk.Frame(shell,padding=(20,6),style='Canvas.TFrame'); header.pack(fill='x')
+        self.header_mark=app_icon.header_mark(self,32)
+        if self.header_mark: ttk.Label(header,image=self.header_mark,style='Canvas.TLabel').pack(side='left',padx=(0,10))
         ttk.Label(header,text='ATLAS TOOLS',style='Brand.TLabel').pack(side='left')
         ttk.Label(header,text='PHOTO & VIDEO STUDIO',style='Product.TLabel').pack(side='left',padx=16)
         ttk.Label(header,text='PREPARE  /  REVIEW  /  PUBLISH',style='Canvas.TLabel').pack(side='right')
