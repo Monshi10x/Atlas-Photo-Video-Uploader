@@ -120,7 +120,7 @@ Step 01 (*Match the Shopify product*) shows a green **Connect Shopify** button w
 
 - NumPy, OpenCV, SciPy, requests and imageio-ffmpeg now load the first time they're needed (`src/lazy.py`), and are preloaded in the background once the window is showing.
 - Saved credentials are read in the background.
-- The theme's rendered surfaces are cached as PNGs in `%LOCALAPPDATA%\AtlasPhotoStudio	heme-cache` (rebuilt automatically when the theme changes).
+- The theme's rendered surfaces are cached as PNGs in `%LOCALAPPDATA%\AtlasPhotoStudio\theme-cache` (rebuilt automatically when the theme changes).
 
 The window is ready in about 1.0 s, down from 1.7 s; imports take 0.16 s instead of 0.8 s.
 
