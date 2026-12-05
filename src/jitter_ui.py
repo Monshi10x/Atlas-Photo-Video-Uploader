@@ -32,7 +32,7 @@ class JitterControls(ttk.LabelFrame):
 
 class JitterDialog(tk.Toplevel):
     def __init__(self,panel):
-        super().__init__(panel);self.panel=panel;self.first=panel.processed;self.title('Second pass • processed footage');self.geometry('900x290');style_toplevel(self);self.transient(panel.app)
+        super().__init__(panel);self.panel=panel;self.first=panel.steadied;self.title('Second pass • processed footage');self.geometry('900x290');style_toplevel(self);self.transient(panel.app)
         ttk.Label(self,text='Read the current first-pass result and remove remaining shaft-axis jitter.',padding=12).pack(anchor='w')
         self.controls=JitterControls(self,self.first.effects,toggle=False);self.controls.pack(fill='x',padx=12)
         ttk.Button(self,text='Run second pass on processed video',style='Gold.TButton',command=self.apply).pack(side='right',padx=12,pady=12)

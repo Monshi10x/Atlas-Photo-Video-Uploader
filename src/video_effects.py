@@ -159,6 +159,12 @@ class ProcessedClip(VideoClip):
         with open(self.alpha_proxy,'rb') as f:f.seek(int(index)*w*h*4);data=f.read(w*h*4)
         rgba=Image.frombytes('RGBA',(w,h),data);yy,xx=np.indices((h,w));grey=np.where((xx//12+yy//12)%2,70,45).astype(np.uint8)
         bg=Image.fromarray(np.dstack((grey,grey,grey))).convert('RGBA');bg.alpha_composite(rgba);return bg.convert('RGB')
+    def preview_rgba(self,index):
+        """Preview-size RGBA frame for a transparent result (step 3), else None."""
+        if not hasattr(self,'alpha_preview'):return None
+        w,h=self.alpha_preview_size
+        with open(self.alpha_preview,'rb') as f:f.seek(int(index)*w*h*4);data=f.read(w*h*4)
+        return Image.frombytes('RGBA',(w,h),data)
     def close(self):
         super().close()
         if hasattr(self,'processing_cache'):self.processing_cache.cleanup()

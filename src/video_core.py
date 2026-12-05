@@ -97,8 +97,48 @@ class VideoClip:
             if len(result)>=8:break
         if not result:raise ValueError('No candidate found. Widen the duration search or use a longer clip.')
         return result
+    # --- Larger preview frames ---------------------------------------------------------
+    # The 256 px analysis proxy stays unchanged (loop search and tracking use it). A
+    # separate, larger preview cache is decoded in a background thread on request, so
+    # opening a video is no slower; until it's ready the proxy is shown instead.
+    PREVIEW_BUDGET=600_000_000  # bytes of preview frames kept on disk per clip
+    def start_preview(self,edge=720,on_ready=None):
+        import threading
+        if getattr(self,'preview_thread',None) or self.closed:return
+        w,h=self.size;ratio=min(w,h)/max(w,h)
+        edge=int(min(edge,max(w,h),(self.PREVIEW_BUDGET/(3*max(1,self.count)*ratio))**.5))
+        if edge<=max(self.proxy_size):return  # the proxy is already as large
+        s=edge/max(w,h);self.preview_size=(max(2,round(w*s)),max(2,round(h*s)));self.preview_ready=False;self.preview_stop=False
+        self.preview_raw=Path(self.cache.name)/'preview.rgb'
+        def work():
+            pw,ph=self.preview_size;n=0
+            try:
+                gen=ffmpeg.read_frames(self.path,pix_fmt='rgb24',output_params=['-vf',f'fps={self.fps:.8f},scale={pw}:{ph}','-an']);next(gen)
+                try:
+                    with self.preview_raw.open('wb') as out:
+                        for data in gen:
+                            if self.preview_stop or n>=self.count:break
+                            out.write(data);n+=1
+                finally:gen.close()
+                if n==self.count and not self.preview_stop:
+                    self.preview_ready=True
+                    if on_ready:on_ready(self)
+            except Exception:
+                pass  # preview falls back to the analysis proxy
+        self.preview_thread=threading.Thread(target=work,name='atlas-video-preview',daemon=True);self.preview_thread.start()
+    def preview_frame(self,index):
+        """Best available preview frame: the larger cache when ready, else the 256 px proxy."""
+        if not getattr(self,'preview_ready',False):return self.frame(index)
+        if not 0<=int(index)<self.count:raise ValueError('Frame is outside this video.')
+        pw,ph=self.preview_size;size=pw*ph*3
+        with self.preview_raw.open('rb') as f:f.seek(int(index)*size);data=f.read(size)
+        return Image.frombytes('RGB',self.preview_size,data)
     def close(self):
-        if not self.closed:self.cache.cleanup();self.closed=True
+        if self.closed:return
+        thread=getattr(self,'preview_thread',None)
+        if thread:
+            self.preview_stop=True;thread.join(timeout=10)
+        self.cache.cleanup();self.closed=True
 
 class TrimmedClip(VideoClip):
     """Step 1 result: the chosen loop (start frame through the matching return frame).
@@ -106,6 +146,7 @@ class TrimmedClip(VideoClip):
     Kept as a lossless intermediate so steadying and background removal only
     process the loop's frames, never the whole recording. Frame 0 is the loop
     start; the last frame is the matching return frame (excluded from exports).
+    The loop may have a lower frame rate and a smaller working size than the source.
     """
     def __init__(self,path,source,start,end,fps,cache,progress=lambda text:None):
         try:super().__init__(path,progress,fps=fps)
@@ -115,28 +156,51 @@ class TrimmedClip(VideoClip):
     def close(self):
         super().close();self.trim_cache.cleanup()
 
-def trim_clip(clip,start,end,progress=lambda text:None):
-    """Cut frames ``start``..``end`` (inclusive, on the clip's frame grid) into a new clip."""
-    clip.validate_bounds(start,end);start,end=int(start),int(end);count=end-start+1
-    if count/clip.fps<.5:raise ValueError('The loop must be at least 0.5 seconds long.')
+def loop_frame_indices(start,end,source_fps,target_fps):
+    """Source frames to keep for a loop resampled to ``target_fps``.
+
+    The start and matching return frames are always kept exactly (so the checked
+    join stays seamless); frames in between are spaced as evenly as possible.
+    """
+    span=int(end)-int(start);target=min(float(target_fps),float(source_fps))
+    steps=max(2,round(span*target/float(source_fps)))
+    return [int(start)+round(i*span/steps) for i in range(steps+1)]
+
+def trim_clip(clip,start,end,progress=lambda text:None,fps=None,edge=None):
+    """Cut frames ``start``..``end`` (inclusive) into a new lossless clip.
+
+    ``fps`` lowers the frame rate (e.g. 60 -> 30); ``edge`` limits the long side in px.
+    """
+    clip.validate_bounds(start,end);start,end=int(start),int(end)
+    target=min(float(fps),clip.fps) if fps else clip.fps
+    indices=loop_frame_indices(start,end,clip.fps,target);count=len(indices)
+    if count/target<.5:raise ValueError('The loop must be at least 0.5 seconds long.')
     stat=Path(clip.path).stat()
     if (stat.st_size,stat.st_mtime_ns)!=clip.source_stamp:raise ValueError('Source video changed after analysis. Open it again.')
+    w,h=clip.size;scale=min(1,float(edge)/max(w,h)) if edge else 1
+    ow,oh=(w,h) if scale>=1 else (max(2,round(w*scale)//2*2),max(2,round(h*scale)//2*2))
     cache=tempfile.TemporaryDirectory(prefix='atlas-loop-');path=Path(cache.name)/'loop.mp4'
-    flags={'creationflags':subprocess.CREATE_NO_WINDOW} if os.name=='nt' else {}
     try:
-        progress(f'Cutting the loop: frames {start} → {end} ({count} frames)')
-        vf=f'fps={clip.fps:.8f},trim=start_frame={start}:end_frame={end+1},setpts=PTS-STARTPTS'
-        # Lossless H.264 (qp 0, 4:4:4): steps 2-3 see exactly the original pixels.
-        cmd=[ffmpeg.get_ffmpeg_exe(),'-hide_banner','-loglevel','error','-i',clip.path,'-vf',vf,'-frames:v',str(count),'-r',f'{clip.fps:.8f}',
-             '-an','-c:v','libx264','-qp','0','-preset','veryfast','-pix_fmt','yuv444p','-y',str(path)]
-        try:r=subprocess.run(cmd,capture_output=True,timeout=600,**flags)
-        except subprocess.TimeoutExpired:raise RuntimeError('Cutting the loop took over ten minutes.') from None
-        if r.returncode:raise RuntimeError('FFmpeg could not cut the loop: '+r.stderr.decode(errors='replace')[-1200:])
+        progress(f'Cutting the loop: frames {start} → {end} at {target:g} fps ({count} frames, {ow} × {oh})')
+        vf=f'fps={clip.fps:.8f},trim=start_frame={start}:end_frame={end+1},setpts=PTS-STARTPTS'+(f',scale={ow}:{oh}:flags=lanczos' if (ow,oh)!=(w,h) else '')
+        reader=ffmpeg.read_frames(clip.path,pix_fmt='rgb24',output_params=['-vf',vf,'-an']);next(reader)
+        # Lossless H.264 (qp 0, 4:4:4): later steps see exactly these pixels.
+        writer=ffmpeg.write_frames(str(path),(ow,oh),fps=target,codec='libx264',pix_fmt_in='rgb24',pix_fmt_out='yuv444p',quality=None,
+                                   macro_block_size=1,output_params=['-qp','0','-preset','veryfast']);writer.send(None)
+        wanted=set(i-start for i in indices);written=0
+        try:
+            for k,data in enumerate(reader):
+                if k>end-start:break
+                if k in wanted:writer.send(data);written+=1
+        finally:
+            reader.close();writer.close()
+        if written!=count:raise RuntimeError(f'Loop cut verification failed: expected {count} frames, decoded {written}.')
     except Exception:
         cache.cleanup();raise
-    loop=TrimmedClip(path,getattr(clip,'original_source',clip.path),start,end,clip.fps,cache,progress)
+    loop=TrimmedClip(path,getattr(clip,'original_source',clip.path),start,end,target,cache,progress)
     if loop.count!=count:
         loop.close();raise RuntimeError(f'Loop cut verification failed: expected {count} frames, got {loop.count}.')
+    loop.source_fps=clip.fps;loop.source_frames=indices
     return loop
 
 def export_loop(clip,start,end,destination,crop=None,edge=1080,logo_path='',logo_width=18,logo_x=0,logo_y=0,opacity=100,crf=18):

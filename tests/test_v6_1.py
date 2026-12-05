@@ -218,6 +218,25 @@ class LoopCutTests(unittest.TestCase):
         finally:
             loop.close(); full.close()
 
+    def test_frame_rate_reduction_keeps_join_frames(self):
+        from video_core import loop_frame_indices
+        idx = loop_frame_indices(10, 129, 60, 30)
+        self.assertEqual((idx[0], idx[-1], len(idx)), (10, 129, 61))         # exact start and return frames
+        steps = {b - a for a, b in zip(idx, idx[1:])}
+        self.assertTrue(steps <= {1, 2, 3})                                  # evenly spaced
+        self.assertEqual(loop_frame_indices(0, 30, 30, 60), list(range(31)))  # never raises the frame rate
+
+    def test_cut_with_lower_fps_and_size(self):
+        from video_core import VideoClip, trim_clip
+        full = VideoClip(self.source)
+        loop = trim_clip(full, 0, 60, fps=15, edge=80)
+        try:
+            self.assertEqual((loop.count, loop.fps), (31, 15.0))
+            self.assertEqual(max(loop.size), 80)
+            self.assertEqual((loop.source_frames[0], loop.source_frames[-1]), (0, 60))
+        finally:
+            loop.close(); full.close()
+
     def test_too_short_loop_is_rejected(self):
         from video_core import VideoClip, trim_clip
         full = VideoClip(self.source)
@@ -227,6 +246,86 @@ class LoopCutTests(unittest.TestCase):
         finally:
             full.close()
 
+
+
+class VideoBackgroundTests(unittest.TestCase):
+    """Video step 3: per-frame background removal (colour key, and the AI path with a mocked model)."""
+    @classmethod
+    def setUpClass(cls):
+        import math
+        import imageio_ffmpeg as ff
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.source = Path(cls.tmp.name) / 'spin.mp4'
+        writer = ff.write_frames(str(cls.source), (160, 120), fps=30, codec='libx264', output_params=['-crf', '0'], macro_block_size=1)
+        writer.send(None)
+        for i in range(20):
+            im = Image.new('RGB', (160, 120), (230, 230, 230)); d = ImageDraw.Draw(im)
+            half = 20 * abs(math.cos(2 * math.pi * i / 20)) + 6
+            d.rectangle((80 - half, 15, 80 + half, 105), fill=(60, 60, 70))
+            writer.send(np.asarray(im).tobytes())
+        writer.close()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_colour_key_replaces_background(self):
+        from video_core import VideoClip
+        from video_background import BackgroundSettings, remove_background_clip
+        clip = VideoClip(self.source)
+        try:
+            out = remove_background_clip(clip, BackgroundSettings(engine='colour_key', key_color='#e6e6e6', background='#00ff00'))
+            try:
+                frame = np.asarray(out.frame(0))
+                self.assertEqual(out.count, clip.count)
+                self.assertGreater(frame[3, 3, 1], 200); self.assertLess(frame[3, 3, 0], 40)    # green corner
+                self.assertLess(abs(int(frame[60, 80, 0]) - 60), 25)                            # tool kept
+                self.assertTrue(out.effects.remove_background)
+            finally:
+                out.close()
+        finally:
+            clip.close()
+
+    def test_ai_engine_runs_per_frame_with_transparency(self):
+        from video_core import VideoClip
+        from video_background import BackgroundSettings, remove_background_clip
+        calls = []
+        def fake(im, engine):
+            calls.append(engine); a = np.asarray(im.convert('L'))
+            return np.where(a < 128, 255, 0).astype(np.uint8)
+        clip = VideoClip(self.source)
+        try:
+            with mock.patch.object(core, '_ai_background_mask', fake):
+                out = remove_background_clip(clip, BackgroundSettings(engine='ai_fast', background='transparent', smooth=True))
+            try:
+                self.assertEqual(len(calls), clip.count)                 # one model run per frame
+                self.assertEqual(set(calls), {'ai_fast'})
+                alpha = np.asarray(out.preview_rgba(5))[:, :, 3]
+                self.assertEqual(alpha[2, 2], 0); self.assertEqual(alpha[alpha.shape[0] // 2, alpha.shape[1] // 2], 255)
+                self.assertEqual(out.effects.background, 'transparent')
+            finally:
+                out.close()
+        finally:
+            clip.close()
+
+    def test_step3_runs_on_step2_result(self):
+        from video_core import VideoClip
+        from video_effects import Effects, process_clip
+        from video_background import BackgroundSettings, remove_background_clip
+        clip = VideoClip(self.source)
+        try:
+            steadied = process_clip(clip, Effects(stabilize=True, remove_background=False, key_color='#e6e6e6', edge=160))
+            try:
+                out = remove_background_clip(steadied, BackgroundSettings(engine='colour_key', key_color='#e6e6e6'))
+                try:
+                    self.assertEqual(out.count, steadied.count)
+                    self.assertTrue(out.effects.stabilize and out.effects.remove_background)   # step 2 settings carried through
+                finally:
+                    out.close()
+            finally:
+                steadied.close()
+        finally:
+            clip.close()
 
 class UploadScopeTests(unittest.TestCase):
     """Approve & upload uploads the scope chosen in its dropdown."""
