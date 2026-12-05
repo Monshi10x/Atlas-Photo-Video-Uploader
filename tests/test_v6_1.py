@@ -694,6 +694,58 @@ class GpuTests(unittest.TestCase):
         self.assertEqual(seen['level'], onnxruntime.GraphOptimizationLevel.ORT_DISABLE_ALL)
         self.assertEqual(seen['providers'][0], 'DmlExecutionProvider')
 
+    def test_masks_in_parallel_keep_frame_order(self):
+        import random, threading, time
+        from video_background import BackgroundSettings, _masked_frames
+        threads = set()
+
+        def slow(rgb, s, previous):
+            threads.add(threading.get_ident()); time.sleep(random.random() * .01)
+            return np.full((2, 2), rgb[0, 0, 0], np.uint8), None
+        frames = [np.full((2, 2, 3), i, np.uint8) for i in range(20)]
+        with mock.patch('video_background._raw_mask', slow):
+            out = list(_masked_frames(iter(frames), BackgroundSettings(engine='ai_fast')))
+        self.assertEqual([int(m[0, 0]) for _, m in out], list(range(20)))
+        self.assertEqual([int(r[0, 0, 0]) for r, _ in out], list(range(20)))
+        self.assertGreater(len(threads), 1)
+
+    def test_mask_error_reaches_step3(self):
+        from video_background import BackgroundSettings, _masked_frames
+
+        def broken(rgb, s, previous):
+            if rgb[0, 0, 0] == 5: raise RuntimeError('model failed')
+            return np.zeros((2, 2), np.uint8), None
+        frames = [np.full((2, 2, 3), i, np.uint8) for i in range(10)]
+        with mock.patch('video_background._raw_mask', broken), self.assertRaisesRegex(RuntimeError, 'model failed'):
+            list(_masked_frames(iter(frames), BackgroundSettings(engine='ai_fast')))
+
+    def test_colour_key_stays_sequential(self):
+        import threading
+        from video_background import BackgroundSettings, _masked_frames
+        seen = []
+
+        def chained(rgb, s, previous):
+            seen.append((threading.get_ident(), previous)); return np.zeros((2, 2), np.uint8), int(rgb[0, 0, 0])
+        frames = [np.full((2, 2, 3), i, np.uint8) for i in range(5)]
+        with mock.patch('video_background._raw_mask', chained):
+            list(_masked_frames(iter(frames), BackgroundSettings(engine='colour_key')))
+        self.assertEqual([p for _, p in seen], [None, 0, 1, 2, 3])         # each frame gets the previous one's result
+        self.assertEqual(len({t for t, _ in seen}), 1)
+
+    def test_model_runs_one_at_a_time(self):
+        import threading, time
+        active = []; peak = []
+
+        class Inner:
+            def run(self, *a):
+                active.append(1); peak.append(len(active)); time.sleep(.01); active.pop(); return 'ok'
+            def get_providers(self): return ['CPUExecutionProvider']
+        wrapped = core._OneRunAtATime(Inner())
+        workers = [threading.Thread(target=wrapped.run) for _ in range(4)]
+        for t in workers: t.start()
+        for t in workers: t.join()
+        self.assertEqual(max(peak), 1); self.assertEqual(wrapped.get_providers(), ['CPUExecutionProvider'])
+
     def test_device_unknown_until_loaded(self):
         self.assertIsNone(core.ai_device('colour_key'))
         with mock.patch.object(core, '_loaded_models', set()):

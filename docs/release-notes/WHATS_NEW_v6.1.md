@@ -84,7 +84,8 @@ The AI background models (photo background removal, Colour Studio previews and v
   | Fast AI (ISNet) | 1.19 s/frame | 0.46 s/frame (2.6×) |
   | Quality AI (BiRefNet) | 13.3 s/frame | 7.8 s/frame (1.7×) |
 
-  The model alone is about 11× (ISNet) and 2.8× (BiRefNet) faster on the GPU. Fast AI's remaining time is mostly reading, compositing and encoding the frames. GPU and CPU output matched (at most 2/255 difference on any pixel).
+  The model alone is about 11× (ISNet) and 2.8× (BiRefNet) faster on the GPU. GPU and CPU output matched (at most 2/255 difference on any pixel).
+- **Step 3 works on several frames at once:** two threads prepare the next frames' masks while the current frame is composited and encoded, and the model itself runs one frame at a time. Fast AI on the GPU then takes **0.205 s/frame** (120-frame loop in 24.5 s, was 0.40 s/frame), with identical output. A third thread gave no further gain. This is for **Fast AI only**: Quality AI got no faster with it (9.8 s/frame against 7.8–8.5 s/frame one at a time, as its model is most of the time), and colour key needs each frame's previous result, so both stay one frame at a time.
 - **Package:** `onnxruntime-directml` 1.22.0 replaces `onnxruntime` on Windows. START.bat removes the old CPU package on the next start, since the two share files. 1.22.0 is pinned because 1.23.0 can't load BiRefNet, and 1.20.1 ran BiRefNet barely faster than the CPU.
 - **BiRefNet runs with graph optimisations off** on the GPU. With them on, DirectML fails at a fused node.
 - **To force the CPU** (for troubleshooting), set the environment variable `ATLAS_AI_DEVICE=cpu` before starting the app.

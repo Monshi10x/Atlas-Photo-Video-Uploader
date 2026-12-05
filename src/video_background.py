@@ -7,6 +7,7 @@ neighbouring frames (1-2-1 weights) to reduce flicker before refinement. The old
 colour-key segmentation stays available as a fast option for plain backgrounds.
 """
 import tempfile
+from contextlib import closing
 from dataclasses import dataclass, asdict, replace
 from pathlib import Path
 from lazy import lazy_module
@@ -58,6 +59,39 @@ def _raw_mask(rgb, s, previous):
     return mask.astype(np.uint8), None
 
 
+def _masked_frames(frames, s, workers=2, ahead=4):
+    """(rgb, raw mask) for each frame, in order.
+
+    Fast AI computes the masks of the next frames in ``workers`` threads while the caller
+    composites and encodes the current one, so the image resizing in rembg and the
+    compositing run alongside the model (core runs the model itself one frame at a time).
+    The first frame is done here first, so the model loads once.
+    Quality AI stays one frame at a time: its model is most of the time, and the extra
+    threads made it no faster (9.8 against 7.8-8.5 s/frame on a GTX 1070 Ti). Colour key needs
+    the previous frame's result, and GrabCut gains nothing, so they stay sequential too."""
+    frames = iter(frames)
+    if s.engine != 'ai_fast':
+        previous = None
+        for rgb in frames:
+            mask, previous = _raw_mask(rgb, s, previous); yield rgb, mask
+        return
+    first = next(frames, None)
+    if first is None: return
+    yield first, _raw_mask(first, s, None)[0]
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+    pool = ThreadPoolExecutor(workers, thread_name_prefix='step3-mask'); queue = deque()
+    try:
+        for rgb in frames:
+            queue.append((rgb, pool.submit(_raw_mask, rgb, s, None)))
+            if len(queue) > ahead:
+                rgb, job = queue.popleft(); yield rgb, job.result()[0]
+        while queue:
+            rgb, job = queue.popleft(); yield rgb, job.result()[0]
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
 def _composite(rgb, mask, s):
     """Refine ``mask`` and return the RGBA frame (alpha kept, or flattened onto the colour)."""
     from core import _refine_mask
@@ -90,7 +124,7 @@ def remove_background_clip(clip, s, progress=lambda text: None, preview_edge=720
     writer = ffmpeg.write_frames(str(path), (ow, oh), pix_fmt_in='rgba', pix_fmt_out=pix, fps=clip.fps, codec=codec,
                                  quality=None, macro_block_size=1, output_params=params); writer.send(None)
     preview_file = alpha_preview.open('wb') if transparent else None
-    count = 0; pending = []; previous = None; last_mask = None
+    count = 0; pending = []; last_mask = None
 
     def emit(rgb, mask):
         nonlocal count
@@ -102,20 +136,19 @@ def remove_background_clip(clip, s, progress=lambda text: None, preview_edge=720
             progress(f'Step 3 ({name}' + (f', {device}' if device else '') + f'): {count}/{clip.count} frames')
 
     try:
-        for i, data in enumerate(gen):
-            if i >= clip.count: break
-            rgb = np.frombuffer(data, np.uint8).reshape(oh, ow, 3).copy()
-            mask, previous = _raw_mask(rgb, s, previous)
-            if not s.smooth:
-                emit(rgb, mask); continue
-            # 1-2-1 temporal average: frame i is written once frame i+1's mask is known.
-            pending.append((rgb, mask))
-            if len(pending) == 2 and last_mask is None:
-                (r0, m0), (_, m1) = pending
-                emit(r0, ((2 * m0.astype(np.uint16) + m0 + m1) // 4).astype(np.uint8)); last_mask = m0
-            elif len(pending) == 3:
-                (_, m0), (r1, m1), (_, m2) = pending
-                emit(r1, ((m0.astype(np.uint16) + 2 * m1.astype(np.uint16) + m2) // 4).astype(np.uint8)); pending.pop(0)
+        frames = (np.frombuffer(data, np.uint8).reshape(oh, ow, 3).copy() for _, data in zip(range(clip.count), gen))
+        with closing(_masked_frames(frames, s)) as masked:     # closing stops the mask threads on an error
+            for rgb, mask in masked:
+                if not s.smooth:
+                    emit(rgb, mask); continue
+                # 1-2-1 temporal average: frame i is written once frame i+1's mask is known.
+                pending.append((rgb, mask))
+                if len(pending) == 2 and last_mask is None:
+                    (r0, m0), (_, m1) = pending
+                    emit(r0, ((2 * m0.astype(np.uint16) + m0 + m1) // 4).astype(np.uint8)); last_mask = m0
+                elif len(pending) == 3:
+                    (_, m0), (r1, m1), (_, m2) = pending
+                    emit(r1, ((m0.astype(np.uint16) + 2 * m1.astype(np.uint16) + m2) // 4).astype(np.uint8)); pending.pop(0)
         if s.smooth and pending:
             if len(pending) == 1: emit(*pending[0])
             else:

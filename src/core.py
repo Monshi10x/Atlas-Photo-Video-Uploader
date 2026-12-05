@@ -166,15 +166,35 @@ def _gpu_session(model):
     except Exception:
         return None
 
-@lru_cache(maxsize=2)
+class _OneRunAtATime:
+    """Wraps an onnxruntime session so only one thread runs the model at a time.
+    DirectML doesn't allow concurrent runs on one session; on the CPU a run already
+    uses every core. Video step 3 prepares frames in parallel around this."""
+    def __init__(self, inner):
+        import threading
+        self._inner=inner; self._lock=threading.Lock()
+    def run(self,*args,**kwargs):
+        with self._lock: return self._inner.run(*args,**kwargs)
+    def __getattr__(self,name): return getattr(self._inner,name)
+
+import threading as _threading
+_session_lock=_threading.Lock()
+
 def _rembg_session(model):
     """Cache the ONNX session: creating it for every batch image is expensive.
-    Uses the GPU (DirectML) when it works, else the CPU."""
+    Uses the GPU (DirectML) when it works, else the CPU. Safe to call from several
+    threads: the model is loaded once."""
+    with _session_lock: return _new_rembg_session(model)
+
+@lru_cache(maxsize=2)
+def _new_rembg_session(model):
     try:
         from rembg import new_session
     except ImportError as error:
         raise RuntimeError('AI background removal is not installed. Run START.bat to install the updated requirements.') from error
-    return _gpu_session(model) or new_session(model,providers=['CPUExecutionProvider'])
+    session=_gpu_session(model) or new_session(model,providers=['CPUExecutionProvider'])
+    session.inner_session=_OneRunAtATime(session.inner_session)
+    return session
 
 _loaded_models=set()   # models that have produced a mask (so ai_device never loads one)
 
