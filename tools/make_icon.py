@@ -3,9 +3,9 @@
 Run from the project folder:  .venv\\Scripts\\python.exe tools\\make_icon.py
 
 The mark: a dark rounded tile (the app's card style: #161616-ish gradient, black edge,
-white inset highlight) holding a gold 360° rotation arrow around a camera lens with an
-aperture. Sizes of 32 px and below use a simplified drawing (thicker arrow, solid lens)
-so they stay readable. Also writes a document icon for .AtlasPhotoStudio project files.
+white inset highlight) holding the Atlas man (design/brand/atlas-man.png) carrying a
+camera, with his gear-ringed globe as its lens. Sizes of 32 px and below show only the
+camera (gold top plate and lens ring), since the man isn't readable that small. Also writes a document icon for .AtlasPhotoStudio project files.
 
 Outputs (src/assets/):
   app.ico            16–256 px, window / taskbar / exe icon
@@ -107,18 +107,130 @@ def lens(im, c, r, simple):
     paint(im, glint.filter(ImageFilter.GaussianBlur(g * .35)), (255, 255, 255))
 
 
+# --- Atlas man carrying a camera ------------------------------------------------------------
+# The brand artwork (design/brand/atlas-man.png, from the Atlas "Man Only2" logo) has the man
+# holding a globe in a gear ring. Here the globe-in-gear becomes the lens of a camera: a
+# black lens barrel and a camera body (gold top plate and viewfinder, black leatherette,
+# shutter button) are drawn behind the artwork, so he carries the camera on his shoulders.
+MAN = Path(__file__).resolve().parents[1] / 'design' / 'brand' / 'atlas-man.png'
+GEAR_CENTRE, GEAR_RADIUS = (754, 483), 528         # in atlas-man.png pixels
+_COMPOSITE = None
+
+
+def rounded(S, box, radius):
+    m = Image.new('L', S, 0); ImageDraw.Draw(m).rounded_rectangle(box, radius, fill=255); return m
+
+
+def metal(mask, seed=3):
+    """Polished gold over the mask's own height (bright edge, dark band, warm reflection) with
+    a fine horizontal brush, to sit next to the rendered gold of the Atlas artwork."""
+    box = mask.getbbox()
+    if not box: return Image.new('RGB', mask.size)
+    h = box[3] - box[1]
+    band = gradient((1, max(2, h)), [(0, (255, 236, 160)), (.12, (240, 186, 60)), (.42, (150, 96, 12)), (.6, (205, 142, 28)),
+                                     (.82, (250, 206, 96)), (1, (160, 104, 14))])
+    import random
+    rnd = random.Random(seed); w = mask.size[0]
+    brush = Image.new('L', (max(1, w // 40), max(2, h)))
+    brush.putdata([rnd.randint(-14, 14) + 128 for _ in range(brush.width * brush.height)])
+    brush = brush.resize((w, h), Image.Resampling.BILINEAR)
+    fill = band.resize((w, h))
+    fill = ImageChops.add(fill, Image.merge('RGB', [brush] * 3), scale=1, offset=-128)
+    out = Image.new('RGB', mask.size); out.paste(fill, (0, box[1])); return out
+
+
+def paint_metal(canvas, mask, seed=3):
+    paint(canvas, mask, metal(mask, seed))
+
+
+def camera_body(canvas, cx, cy, r):
+    """Camera body behind a lens of radius ``r`` centred at (cx, cy), drawn on ``canvas``."""
+    S = canvas.size; edge = r * .028
+    left, right = cx - r * 1.36, cx + r * 1.36; top, bottom = cy - r * .98, cy + r * .74
+    plate = top + r * .34                                   # top plate / leatherette split
+    hump = (cx - r * .5, top - r * .36, cx + r * .5, top + r * .06)
+    # Shadow, black outline, then the parts.
+    sh = rounded(S, (left + r * .03, top + r * .05, right + r * .03, bottom + r * .05), r * .2)
+    paint(canvas, sh.filter(ImageFilter.GaussianBlur(r * .05)), (0, 0, 0))
+    outline = rounded(S, (left - edge, top - edge, right + edge, bottom + edge), r * .2 + edge)
+    hm = Image.new('L', S, 0)
+    ImageDraw.Draw(hm).polygon([(hump[0] - r * .12 - edge, hump[3] + edge), (hump[0] + r * .1 - edge, hump[1] - edge),
+                                (hump[2] - r * .1 + edge, hump[1] - edge), (hump[2] + r * .12 + edge, hump[3] + edge)], fill=255)
+    paint(canvas, ImageChops.lighter(outline, hm), (0, 0, 0))
+    # Viewfinder hump and top plate: gold.
+    hm = Image.new('L', S, 0)
+    ImageDraw.Draw(hm).polygon([(hump[0] - r * .12, hump[3] + edge), (hump[0] + r * .1, hump[1]), (hump[2] - r * .1, hump[1]), (hump[2] + r * .12, hump[3] + edge)], fill=255)
+    paint_metal(canvas, hm, 1)
+    plate_mask = ImageChops.multiply(rounded(S, (left, top, right, bottom), r * .2), rounded(S, (0, 0, S[0], plate), 0))
+    paint_metal(canvas, plate_mask, 2)
+    # Leatherette: near-black with a fine grain.
+    body = ImageChops.multiply(rounded(S, (left, top, right, bottom), r * .2), rounded(S, (0, plate, S[0], S[1]), 0))
+    import random
+    rnd = random.Random(7); grain = Image.new('L', (S[0] // 6, S[1] // 6))
+    grain.putdata([rnd.randint(18, 42) for _ in range(grain.width * grain.height)])
+    grain = grain.resize(S, Image.Resampling.BICUBIC)
+    paint(canvas, body, Image.merge('RGB', [grain, grain, grain]))
+    seam = Image.new('L', S, 0); ImageDraw.Draw(seam).line((left, plate, right, plate), fill=255, width=max(2, round(edge)))
+    paint(canvas, ImageChops.multiply(seam, rounded(S, (left, top, right, bottom), r * .2)), (0, 0, 0))
+    # Shutter button and dial on the top plate (right), a small window on the left.
+    bw = r * .26; bx = right - r * .48
+    paint(canvas, rounded(S, (bx - bw / 2 - edge, top - r * .14 - edge, bx + bw / 2 + edge, top + r * .02), r * .05), (0, 0, 0))
+    paint_metal(canvas, rounded(S, (bx - bw / 2, top - r * .14, bx + bw / 2, top + r * .02), r * .05), 4)
+    wx = left + r * .3
+    paint(canvas, rounded(S, (wx - r * .14, top + r * .1, wx + r * .14, top + r * .26), r * .03), (12, 12, 12))
+    # Lens barrel behind the globe.
+    barrel = Image.new('L', S, 0); rr = r * .9
+    ImageDraw.Draw(barrel).ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=255)
+    paint(canvas, barrel, (8, 8, 8))
+
+
+def atlas_camera():
+    """The Atlas man carrying the camera, as a large RGBA image cropped to its content."""
+    global _COMPOSITE
+    if _COMPOSITE is None:
+        Image.MAX_IMAGE_PIXELS = None
+        man = Image.open(MAN).convert('RGBA')
+        ox, oy = 420, 520                                   # room for the body and viewfinder
+        canvas = Image.new('RGBA', (man.width + 2 * ox, man.height + oy + 40), (0, 0, 0, 0))
+        camera_body(canvas, GEAR_CENTRE[0] + ox, GEAR_CENTRE[1] + oy, GEAR_RADIUS)
+        canvas.alpha_composite(man, (ox, oy))
+        _COMPOSITE = canvas.crop(canvas.getbbox())
+    return _COMPOSITE
+
+
+def small_camera(im):
+    """Simplified camera for 32 px and below: a solid gold camera with a dark lens."""
+    S = im.size; c = S[0] / 2; w = S[0] * .7; h = S[0] * .46; top = c - h / 2 + S[0] * .06; r = h * .42
+    left, right, bottom = c - w / 2, c + w / 2, top + h
+    shape = rounded(S, (left, top, right, bottom), h * .2)
+    hump = Image.new('L', S, 0)
+    ImageDraw.Draw(hump).polygon([(c - w * .24, top + 1), (c - w * .15, top - h * .26), (c + w * .15, top - h * .26), (c + w * .24, top + 1)], fill=255)
+    shape = ImageChops.lighter(shape, hump)
+    paint(im, shape.filter(ImageFilter.MaxFilter(5)), (0, 0, 0))                 # dark outline
+    paint_metal(im, shape, 6)
+    cy = top + h * .55
+    lens = Image.new('L', S, 0); ImageDraw.Draw(lens).ellipse((c - r, cy - r, c + r, cy + r), fill=255)
+    paint(im, lens, (14, 14, 14))
+    ring = Image.new('L', S, 0); rr = r * .62
+    ImageDraw.Draw(ring).ellipse((c - rr, cy - rr, c + rr, cy + rr), outline=255, width=max(2, round(r * .2)))
+    paint_metal(im, ring, 7)
+    glint = Image.new('L', S, 0); g = r * .16; gx, gy = c - r * .32, cy - r * .32
+    ImageDraw.Draw(glint).ellipse((gx - g, gy - g, gx + g, gy + g), fill=170)
+    paint(im, glint, (255, 255, 255))
+
+
 def draw(size):
-    """The app icon at ``size`` px (drawn 4× larger, then downsampled)."""
+    """The app icon at ``size`` px (drawn large, then downsampled)."""
     simple = size <= 32
-    S = max(256, size * 4) if simple else 2048
-    inset = S * (.035 if simple else .06); radius = S * (.2 if simple else .19); edge = max(2, S * (.018 if simple else .007))
-    im = tile(S, inset, radius, edge); c = S / 2
+    S = max(256, size * 8) if simple else 2048
+    inset = S * (.035 if simple else .05); radius = S * (.2 if simple else .19); edge = max(2, S * (.018 if simple else .007))
+    im = tile(S, inset, radius, edge)
     if simple:
-        arrow(im, c, S * .29, S * .1, -62, 222, S * .13)
-        lens(im, c, S * .14, True)
+        small_camera(im)
     else:
-        arrow(im, c, S * .315, S * .062, -64, 226, S * .085)
-        lens(im, c, S * .2, False)
+        art = atlas_camera(); room = S - 2 * inset - S * .1
+        scale = min(room / art.width, room / art.height); art = art.resize((round(art.width * scale), round(art.height * scale)), Image.Resampling.LANCZOS)
+        im.alpha_composite(art, (round((S - art.width) / 2), round((S - art.height) / 2 + S * .01)))
     return im.resize((size, size), Image.Resampling.LANCZOS)
 
 

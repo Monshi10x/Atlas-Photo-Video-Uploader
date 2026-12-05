@@ -40,6 +40,25 @@ def asset(name):
     return base / 'assets' / name
 
 
+def lasting_icon(name):
+    """A copy of asset ``name`` in the app data folder, named by its content hash.
+
+    Windows caches shortcut and file-type icons by path, so a changed icon must get a new
+    path to show up. (The .exe also unpacks its assets to a temporary folder, so they need
+    a lasting copy anyway.) Older copies of the same icon are removed."""
+    import hashlib, os
+    source = asset(name); data = source.read_bytes()
+    folder = Path(os.environ.get('LOCALAPPDATA', str(Path.home() / '.config'))) / 'AtlasPhotoStudio' / 'icons'
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f'{source.stem}-{hashlib.sha256(data).hexdigest()[:10]}{source.suffix}'
+    if not target.is_file(): target.write_bytes(data)
+    for old in folder.glob(f'{source.stem}-*{source.suffix}'):
+        if old != target:
+            try: old.unlink()
+            except OSError: pass
+    return target
+
+
 def set_app_id():
     """Give the process its own taskbar identity, so Windows shows the app icon instead of
     Python's and doesn't group the window with other Python programs. Call before any window."""
@@ -93,7 +112,7 @@ def ensure_start_menu_shortcut():
         programs = Path(os.environ['APPDATA']) / 'Microsoft' / 'Windows' / 'Start Menu' / 'Programs'
         link = programs / SHORTCUT_NAME
         target, args = launch_command()
-        icon = target if getattr(sys, 'frozen', False) else str(asset('app.ico'))
+        icon = str(lasting_icon('app.ico'))
         stamp = Path(os.environ.get('LOCALAPPDATA', str(Path.home() / '.config'))) / 'AtlasPhotoStudio' / 'start-menu-shortcut.txt'   # what the shortcut was last written with
         wanted = '\n'.join((target, args, icon))
         if link.is_file() and stamp.is_file() and stamp.read_text(encoding='utf-8') == wanted: return False

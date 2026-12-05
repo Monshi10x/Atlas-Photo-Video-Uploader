@@ -34,7 +34,7 @@ class App(tk.Tk):
         shell=self.shell=ttk.Frame(self,style='Canvas.TFrame'); throttle_resize(self,shell)
         # Compact application header (Atlas Design System v1.2: no marketing hero in working screens).
         header=self.header=ttk.Frame(shell,padding=(20,6),style='Canvas.TFrame'); header.pack(fill='x')
-        self.header_mark=app_icon.header_mark(self,32)
+        self.header_mark=app_icon.header_mark(self,48)
         if self.header_mark: ttk.Label(header,image=self.header_mark,style='Canvas.TLabel').pack(side='left',padx=(0,10))
         ttk.Label(header,text='ATLAS TOOLS',style='Brand.TLabel').pack(side='left')
         ttk.Label(header,text='PHOTO & VIDEO STUDIO',style='Product.TLabel').pack(side='left',padx=16)

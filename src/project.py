@@ -179,16 +179,8 @@ def register_file_type():
             exe = Path(sys.executable)
             windowed = exe.with_name('pythonw.exe')
             command = f'"{windowed if windowed.is_file() else exe}" "{Path(__file__).with_name("app.py").resolve()}" "%1"'
-        from app_icon import asset
-        icon_file = asset('project.ico')
-        if getattr(sys, 'frozen', False):
-            # The .exe unpacks its files to a temporary folder, so keep a lasting copy of the icon.
-            import os, shutil
-            lasting = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'AtlasPhotoStudio' / 'project.ico'
-            lasting.parent.mkdir(parents=True, exist_ok=True)
-            if not lasting.is_file() or lasting.read_bytes() != icon_file.read_bytes(): shutil.copyfile(icon_file, lasting)
-            icon_file = lasting
-        icon = f'"{icon_file}",0'
+        from app_icon import lasting_icon
+        icon = f'"{lasting_icon("project.ico")}",0'   # named by content, so a new icon isn't hidden by Windows' cache
         prog = 'AtlasPhotoStudio.Project'
         key = rf'Software\Classes\{prog}\shell\open\command'
         icon_key = rf'Software\Classes\{prog}\DefaultIcon'

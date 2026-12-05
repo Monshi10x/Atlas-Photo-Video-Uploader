@@ -19,7 +19,11 @@ class App(V4):
   self.project_file=None
   # Reset sits at the far right of the header (packed before the right-most label).
   right=[w for w in self.header.pack_slaves() if w.pack_info().get('side')=='right']
-  ttk.Button(self.header,text='Reset',style='Canvas.TButton',command=self.reset_all).pack(side='right',padx=(16,0),before=right[0] if right else None)
+  self.reset_button=ttk.Button(self.header,text='Reset',style='Canvas.TButton',command=self.reset_all)
+  self.reset_button.pack(side='right',padx=(16,0),before=right[0] if right else None)
+  # The PREPARE / REVIEW / PUBLISH tagline gives way when the header is too narrow for everything.
+  self.tagline=right[0] if right and isinstance(right[0],ttk.Label) else None
+  if self.tagline is not None:self.header.bind('<Configure>',lambda e:self.fit_header(),add='+')
   from status_progress import StatusProgress
   self.status_progress=StatusProgress(self)
   # Per-user Windows setup in the background: .AtlasPhotoStudio file type and the Start-menu shortcut (both with icons).
@@ -147,6 +151,13 @@ class App(V4):
    self.after(150,lambda:go(i+1))
   go()
 
+ def fit_header(self):
+  others=[w for w in self.header.pack_slaves() if w is not self.tagline]
+  need=sum(w.winfo_reqwidth() for w in others)+self.tagline.winfo_reqwidth()+40+24*len(others)
+  shown=bool(self.tagline.winfo_manager())
+  if need>self.header.winfo_width():
+   if shown:self.tagline.pack_forget()
+  elif not shown:self.tagline.pack(side='right',after=self.reset_button)
  def reset_all(self):
   """Clear the photos, video and product for the next round. Settings are kept."""
   if self.busy:messagebox.showinfo('Reset','Wait for the current operation to finish first.');return
