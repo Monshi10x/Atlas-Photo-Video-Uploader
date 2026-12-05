@@ -152,6 +152,21 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(lazy_function('math', 'sqrt')(9), 3)
 
 
+
+class SelectionTests(unittest.TestCase):
+    def test_more_than_five_photos_can_be_included(self):
+        from types import SimpleNamespace
+        import legacy_ui
+        photos = [{'path': f'p{i}.jpg', 'view': f'View {i}', 'use': False} for i in range(8)]
+        state = {'i': 0}
+        app = SimpleNamespace(busy=False, photos=photos, current=lambda: state['i'], refresh=lambda i=None: None)
+        with mock.patch.object(legacy_ui.messagebox, 'showinfo') as info:
+            for i in range(8):
+                state['i'] = i
+                legacy_ui.App.toggle(app)
+        info.assert_not_called()
+        self.assertEqual(sum(p['use'] for p in photos), 8)
+
 class TokenRecordTests(unittest.TestCase):
     def test_token_validity(self):
         from shopify_api import save_token_record, read_token_record, token_valid

@@ -196,7 +196,7 @@ class App(tk.Tk):
             try: load_image(p)
             except Exception as e: errors.append(f'{p.name}: {e}'); continue
             self.photos.append({'path':str(p),'view':f'View {len(self.photos)+1}','use':False}); known.add(str(p)); added+=1
-        self.refresh(); self.status.set(f'{added} photos added. Select up to five to export.'+ (f' {len(errors)} unreadable files skipped.' if errors else ''))
+        self.refresh(); self.status.set(f'{added} photos added. Include the ones to export.'+ (f' {len(errors)} unreadable files skipped.' if errors else ''))
         if errors: messagebox.showwarning('Skipped files','\n'.join(errors[:8]))
     def current(self):
         sel=self.tree.selection(); return int(sel[0]) if sel else None
@@ -213,7 +213,6 @@ class App(tk.Tk):
         i=self.current()
         if i is None:return
         p=self.photos[i]
-        if not p['use'] and sum(x['use'] for x in self.photos)>=5: messagebox.showinfo('Selection','Select a maximum of five photos.'); return
         p['use']=not p['use']; self.refresh(i)
     def apply_view(self):
         if self.busy:return
@@ -243,7 +242,7 @@ class App(tk.Tk):
             self.preview_bounds=((self.canvas.winfo_width()-im.width)//2,(self.canvas.winfo_height()-im.height)//2,im.width,im.height)
             self.preview_image=ImageTk.PhotoImage(im); x,y,_,_=self.preview_bounds
             self.canvas.create_image(x,y,anchor='nw',image=self.preview_image)
-            self.summary.configure(text=f'{note} • {sum(p["use"] for p in self.photos)}/5 selected')
+            self.summary.configure(text=f'{note} • {sum(p["use"] for p in self.photos)} selected')
         except Exception as e:self.status.set(str(e))
     def place_logo(self,e):
         if not hasattr(self,'preview_bounds'):return
@@ -298,8 +297,7 @@ class App(tk.Tk):
         if self.busy:return
         try:
             settings=self.get_settings(); photos=self.photos if all_images else [p for p in self.photos if p['use']];rows=[(p['path'],p['view']) for p in photos]
-            if not rows:raise ValueError('Add photos first.' if all_images else 'Select one to five photos first.')
-            if not all_images and len(rows)>5:raise ValueError('Select no more than five photos, or use Export all.')
+            if not rows:raise ValueError('Add photos first.' if all_images else 'Select at least one photo first.')
             if not settings.output_dir:raise ValueError('Choose an export folder first.')
             signature=self.batch_signature(include_logo,all_images); product=self.name.get()
         except Exception as e:messagebox.showerror('Export',str(e)); return

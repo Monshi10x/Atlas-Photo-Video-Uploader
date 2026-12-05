@@ -188,7 +188,7 @@ class App(BaseApp):
         def done(result):
             accepted,errors=result
             for p in accepted:self.photos.append({'path':p,'view':f'View {len(self.photos)+1}','use':False})
-            self.refresh();self.status.set(f'{len(accepted)} photos imported with cached previews. Choose up to five.')
+            self.refresh();self.status.set(f'{len(accepted)} photos imported with cached previews. Include the ones to export, or click Suggest 5.')
             if errors:messagebox.showwarning('Skipped files','\n'.join(errors[:8]))
         self.run_job('Preparing fast photo previews…',work,done)
     def main_path(self):return next((p['path'] for p in self.photos if p['use']),self.photos[0]['path'] if self.photos else None)
