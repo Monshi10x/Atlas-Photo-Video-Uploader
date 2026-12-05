@@ -578,6 +578,24 @@ class ProjectTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'not an Atlas'): project.load(bad)
 
 
+class StatusProgressTests(unittest.TestCase):
+    def test_reads_counts_and_percentages(self):
+        from status_progress import fraction
+        self.assertAlmostEqual(fraction('Step 3 (Fast AI): 120/457 frames'), 120 / 457)
+        self.assertAlmostEqual(fraction('Preparing video: 3 / 12 seconds'), .25)
+        self.assertAlmostEqual(fraction('Uploading: 85 % sent'), .85)
+        self.assertAlmostEqual(fraction('Grading and exporting: 30/30 frames'), 1)
+
+    def test_ignores_text_without_progress(self):
+        from status_progress import fraction
+        for text in ('Cutting the loop: frames 0 → 30 at 15 fps (31 frames, 320 × 240)', 'Step 3 applied.', 'Bad: 9/4', 'Ratio 4:1 Banner', 'Over 150 %'):
+            self.assertIsNone(fraction(text), text)
+
+    def test_uses_the_last_value(self):
+        from status_progress import fraction
+        self.assertAlmostEqual(fraction('Pass 1/2 — measuring: 50/100'), .5)
+
+
 class AppIconTests(unittest.TestCase):
     def test_icon_files_have_every_size(self):
         from PIL import Image

@@ -670,6 +670,22 @@ class VideoPanel(ttk.Frame):
                                 else 'Video uploaded. Shopify is still processing it; it appears on the product when done.')
         self.app.run_job('Uploading the video to Shopify…', lambda: client.upload_video(pid, item, DATA / 'uploads.json', lambda m: self.app.events.put(('log', m))), done)
 
+    def clear_video(self):
+        """Forget the video and its steps (Reset). Step settings and export options are kept."""
+        self.stop(redraw=False)
+        for clip in {self.full, self.original, self.steadied, self.processed}:
+            if clip: clip.close()
+        self.full = self.original = self.steadied = self.processed = None; self.loop_source = None; self.clip = None
+        self.play_cache = None; self.tested = None
+        self.path.set(''); self.info.set('Open a rotating product video. Analysis and export run locally.')
+        self.results.delete(*self.results.get_children()); self.candidates = []
+        self.start.set('0'); self.end.set('0'); self.frame_no.set(0); self.test_frame.set('0')
+        self.set_loop_state(False)
+        self.stage.set(STAGES[0]); self.stage_box.configure(values=(STAGES[0],))
+        self.canvas.delete('all'); self.images = []
+        self.frame_label.configure(text=''); self.detail.configure(text='Drag the divider to make the preview larger or smaller.')
+        self.stages_changed(); self.update_export_note()
+
     def close(self):
         self.stop(redraw=False)
         if hasattr(self, 'render_pool'): self.render_pool.shutdown(wait=False, cancel_futures=True)

@@ -72,6 +72,18 @@ These buttons render one item through the real export pipeline at final quality 
 - **Preview One Finished Frame (video preview card):** the frame typed in the **Frame** box next to it, at the export size, with crop, grade and logo. The box only accepts frames that exist (0 to the last frame) and follows the scrubber. If background removal is ticked but step 3 isn't applied yet, or its settings have changed, the step 3 settings are tried on that frame.
 - **Apply Step 3 to Frame (video step 3):** background removal on the chosen frame only, at the full working resolution, uncropped, with no grade or logo, so the cutout edge itself can be judged. It shares the Frame box with the preview card. Use it to settle the settings before **Apply step 3** runs them on every frame. Apply step 3 asks for confirmation when the current settings haven't been checked on a frame, and step 3's status shows the last frame checked.
 
+## Progress bar and Reset
+
+**Progress bar:** while a job runs, a green progress bar appears at the right of the status line whenever the status shows a count (`120/457 frames`, `3 / 12 seconds`) or a percentage (`85 %`), with the percentage beside it. When a message holds several, the last one is used. It disappears when the job finishes.
+
+**Reset** (top right of the header) clears everything for the next product, after a confirmation:
+- the photo list, exports list and mainshot crops
+- the video and all its steps (step settings are kept)
+- the Shopify product and the product name
+- the link to the current project file, so the next export saves a new project
+
+Settings are kept: naming blocks, logo, colour grade, export folder and the step 2–4 settings. Nothing on disk is deleted: source files, exports and saved projects stay.
+
 ## App icon
 
 The app has its own icon: a dark rounded tile in the container style (black edge, top highlight) with a gold 360° rotation arrow around a camera lens. Sizes of 32 px and below use a simplified drawing so they stay readable.

@@ -17,6 +17,11 @@ class App(V4):
   ttk.Button(self.header,text='Save project',style='Canvas.TButton',command=self.save_project).pack(side='right',padx=(0,8))
   ttk.Button(self.header,text='Open project…',style='Canvas.TButton',command=self.open_project).pack(side='right',padx=(0,8))
   self.project_file=None
+  # Reset sits at the far right of the header (packed before the right-most label).
+  right=[w for w in self.header.pack_slaves() if w.pack_info().get('side')=='right']
+  ttk.Button(self.header,text='Reset',style='Canvas.TButton',command=self.reset_all).pack(side='right',padx=(16,0),before=right[0] if right else None)
+  from status_progress import StatusProgress
+  self.status_progress=StatusProgress(self)
   # Per-user Windows setup in the background: .AtlasPhotoStudio file type and the Start-menu shortcut (both with icons).
   self.after(1500,lambda:__import__('threading').Thread(target=lambda:(project.register_file_type(),__import__('app_icon').ensure_start_menu_shortcut()),daemon=True).start())
   opened=[a for a in sys.argv[1:] if a.lower().endswith(project.EXT.lower())]
@@ -142,6 +147,28 @@ class App(V4):
    self.after(150,lambda:go(i+1))
   go()
 
+ def reset_all(self):
+  """Clear the photos, video and product for the next round. Settings are kept."""
+  if self.busy:messagebox.showinfo('Reset','Wait for the current operation to finish first.');return
+  v=self.video
+  if not (self.photos or v.full or self.product) or not messagebox.askyesno('Reset for the next round',
+     'Clear the photo list, the video (and its steps) and the Shopify product?\n\n'
+     'Your settings (naming, logo, colour grade, export folder, step settings) are kept. '
+     'Source files, exports and saved projects are not deleted.'):
+   if not (self.photos or v.full or self.product):self.status.set('Nothing to reset.')
+   return
+  if self.colour_editor is not None:
+   try:self.colour_editor.close()
+   except Exception:pass
+   self.colour_editor=None
+  self.photos=[];self.exports=[];self.export_signature=None;self.edit_view_path=None;self.project_file=None
+  self.refresh();self.preview()   # empty the list first: the traces below read the selection
+  self.vars['crop_boxes'].set('{}')
+  self.product=None;self.name.set('');self.view.set('Main')
+  if hasattr(self,'product_label'):self.product_label.configure(text='Upload target: none selected')
+  v.clear_video()
+  self.work.master.select(0)
+  self.status.set("Reset. Add the next product's photos and video.")
  def close(self):
   if not self.busy and self.colour_editor is not None:
    try:self.colour_editor.close()
