@@ -12,10 +12,10 @@ if errorlevel 1 (
 py -3 -m venv .venv
 if errorlevel 1 goto fail
 :deps
-.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m pip install -r src\requirements.txt
 if errorlevel 1 goto fail
 :run
-.venv\Scripts\python.exe app.py
+.venv\Scripts\python.exe src\app.py
 if errorlevel 1 goto fail
 exit /b 0
 :fail

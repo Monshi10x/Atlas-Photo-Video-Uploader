@@ -3,7 +3,7 @@ from pathlib import Path
 from dataclasses import replace
 import numpy as np
 from PIL import Image
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from video_effects import Effects,mask_frame,pose,plan_transforms,apply_transform,process_clip
 from video_core import VideoClip,export_loop
 import imageio_ffmpeg as ffmpeg

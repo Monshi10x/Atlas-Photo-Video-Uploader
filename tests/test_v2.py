@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 import numpy as np
 from PIL import Image, ImageDraw
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 import core
 from core import Settings,render,load_proxy,remove_white,smart_remove_background,solid_background,decontaminate_white_matte,build_name,export_batch,MAIN_SUFFIX
 class StudioV2Tests(unittest.TestCase):

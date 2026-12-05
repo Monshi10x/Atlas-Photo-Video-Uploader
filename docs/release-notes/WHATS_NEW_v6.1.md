@@ -1,5 +1,27 @@
 # What's new in Photo & Video Studio 6.1
 
+## Connect Shopify
+
+Step 01 (*Match the Shopify product*) shows a green **Connect Shopify** button whenever there's no valid 24-hour access token.
+
+- If the store domain, Client ID and Client Secret are filled in (in **Connections & setup** or saved in Credential Manager), it fetches a new 24-hour token straight away.
+- Otherwise it opens **Connections & setup** and the status bar names the missing fields.
+- Once connected, the button disappears and step 01 shows the store and the token's expiry time. The button comes back automatically within a minute of the token expiring (5 minutes early, so an upload doesn't start on a token that's about to lapse), or if the store domain or token changes.
+- The app remembers the expiry in `%LOCALAPPDATA%\AtlasPhotoStudio\shopify-token.json`: the store, the expiry time and a short fingerprint of the token. The token itself is never written there. A token pasted in by hand, or one saved before 6.1, has no expiry record, so the button asks you to connect once to get a tracked token.
+
+## Faster start-up
+
+- NumPy, OpenCV, SciPy, requests and imageio-ffmpeg now load the first time they're needed (`src/lazy.py`), and are preloaded in the background once the window is showing.
+- Saved credentials are read in the background.
+- The theme's rendered surfaces are cached as PNGs in `%LOCALAPPDATA%\AtlasPhotoStudio	heme-cache` (rebuilt automatically when the theme changes).
+
+The window is ready in about 1.0 s, down from 1.7 s; imports take 0.16 s instead of 0.8 s.
+
+## Folder layout
+
+The project folder now holds only **START.bat**. Source is in `src/`, docs in `docs/`, the design system in `design/`, presets and examples in `resources/`, and the EXE build script in `tools/`. See the README's *Folder layout* section.
+
+
 ## Faster photo previews: View edit
 
 Background removal (Quality AI, Fast AI, GrabCut or white key) is the slowest edit. Before 6.1, every time you selected a photo or changed a setting, the preview reran it. With **Apply to all images** on, clicking through a batch meant waiting for the AI model on every photo.
@@ -16,7 +38,7 @@ Photos whose background isn't changed (non-mainshot photos without *Apply to all
 
 ## Atlas Tools Design System v1.2
 
-The interface now follows `Atlas_Tools_Design_System_v1.2/` (tokens in `tokens.json`). It's implemented in `theme.py`, which maps the tokens to ttk styles:
+The interface now follows `design/Atlas_Tools_Design_System_v1.2/` (tokens in `tokens.json`). It's implemented in `theme.py`, which maps the tokens to ttk styles:
 
 - Canvas `#050505`. Every step panel uses the v1.2 primary container: solid `#111111` with a 1px `#333333` edge. This replaces the previous warm `#3a3324` edge, which is now kept for secondary panels only.
 - Gold `#f5a900` marks brand, the active tab, table headings, keyboard focus and the **one primary action** per workflow:

@@ -2,7 +2,7 @@ import sys,math,json,tempfile,unittest
 from pathlib import Path
 from dataclasses import replace,asdict
 from unittest.mock import patch
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 import cv2,numpy as np,imageio_ffmpeg as ff
 from advanced_axis import geometry,AxisTracker
 from subpixel import precision_warp

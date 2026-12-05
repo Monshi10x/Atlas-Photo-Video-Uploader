@@ -2,7 +2,7 @@ import json,math,sys,tempfile,unittest
 from pathlib import Path
 import numpy as np
 from PIL import Image,ImageDraw
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from crop_geometry import fit_ratio,move_box,resize_corner
 from core import Settings,crop_for,render
 from video_core import VideoClip,export_loop

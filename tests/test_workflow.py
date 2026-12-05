@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 import numpy as np
 from PIL import Image
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from core import Settings, render, encode, export_batch, choose_local, clean_name
 from shopify_api import Shopify
 class ImageTests(unittest.TestCase):

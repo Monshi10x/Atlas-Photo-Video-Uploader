@@ -4,7 +4,7 @@ from dataclasses import replace
 import cv2
 import numpy as np
 import imageio_ffmpeg as ffmpeg
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from jitter_pass import residual_plan,second_pass_clip,processed_band
 from video_effects import Effects,ProcessedClip,process_clip
 from video_core import VideoClip

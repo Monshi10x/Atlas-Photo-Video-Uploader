@@ -2,7 +2,7 @@ import sys,json,tempfile,unittest
 from pathlib import Path
 import numpy as np
 from PIL import Image
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from colour import *
 from core import Settings,export_batch
 from colour_video import export_colour_loop

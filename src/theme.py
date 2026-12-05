@@ -1,9 +1,9 @@
 """Atlas Tools Design System v1.2 mapped onto Tk/ttk.
 
-Token values come from Atlas_Tools_Design_System_v1.2/tokens.json and recipes from
+Token values come from design/Atlas_Tools_Design_System_v1.2/tokens.json and recipes from
 atlas.css. Surfaces (cards, buttons, fields, tabs, tables) are rendered to images by
 theme_render.py and used as ttk image elements, so they keep the reference radii,
-edges, bevels, gradients and shadows. See WHATS_NEW_v6.1.md for remaining deviations.
+edges, bevels, gradients and shadows. See docs/release-notes/WHATS_NEW_v6.1.md for remaining deviations.
 """
 import tkinter as tk
 from tkinter import ttk, font as tkfont

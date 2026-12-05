@@ -5,7 +5,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image, ImageDraw
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import core
 from core import Settings, render, smart_remove_background, subject_mask
 
@@ -135,7 +135,7 @@ class StartupTests(unittest.TestCase):
         import subprocess
         code = ("import sys, studio_v5; heavy=[m for m in ('numpy','cv2','scipy','requests','imageio_ffmpeg') if m in sys.modules];"
                 "print(','.join(heavy))")
-        root = Path(__file__).resolve().parents[1]
+        root = Path(__file__).resolve().parents[1] / 'src'
         out = subprocess.run([sys.executable, '-c', code], cwd=root, capture_output=True, text=True, timeout=120)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(out.stdout.strip(), '', 'heavy libraries were imported at start-up')

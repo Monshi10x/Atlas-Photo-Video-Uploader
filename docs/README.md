@@ -7,15 +7,30 @@
 3. Double-click **START.bat**. It creates/updates a private environment and installs requirements. Internet is needed for setup.
 4. Your existing saved settings, credentials and upload history are reused. No source photos are overwritten.
 
-This is the runnable desktop app and Python source, not a prebuilt EXE. **BUILD_EXE.bat** can package an EXE on Windows after setup; this packaging step has not been run here.
+This is the runnable desktop app and Python source, not a prebuilt EXE. **tools\BUILD_EXE.bat** can package an EXE on Windows after setup; this packaging step has not been run here.
+
+## Folder layout
+
+The project folder only holds **START.bat**; everything else is in folders:
+
+| Folder | Contents |
+|---|---|
+| `src/` | The app's Python source (`app.py` is the entry point), `requirements.txt` and the Shopify GraphQL reference |
+| `tests/` | Automated tests |
+| `docs/` | This README, `VALIDATION.txt` and `release-notes/` (one WHATS_NEW file per version) |
+| `design/` | Atlas Tools Design System v1.2, the reference the interface follows |
+| `resources/` | Colour `presets/` and the MVI_5090 `examples/` |
+| `tools/` | `BUILD_EXE.bat` for packaging an EXE |
+
+`.venv` (the private Python environment START.bat creates) and `.gitignore` also stay in the project folder.
 
 ## What's new and how to use it
 
-Read **WHATS_NEW_v6.1.md** for the faster light preview, the **View edit** button (full edit and background removal for the selected photo only), cached background masks, and the Atlas Tools Design System v1.2 interface.
+Read **release-notes/WHATS_NEW_v6.1.md** for the faster light preview, the **View edit** button (full edit and background removal for the selected photo only), cached background masks, and the Atlas Tools Design System v1.2 interface.
 
-Read **WHATS_NEW_v6.md** for robust multi-band tracking, captured reference geometry masks, Hybrid mode, continuous subpixel rendering and a fixed vertical second pass.
+Read **release-notes/WHATS_NEW_v6.md** for robust multi-band tracking, captured reference geometry masks, Hybrid mode, continuous subpixel rendering and a fixed vertical second pass.
 
-Read **WHATS_NEW_v5.2.md** for the second pass on completed first-pass footage, residual-jitter controls and pass comparison. Read **WHATS_NEW_v5.1.md** for precision shaft lock, the supplied MVI_5090 settings and before/after video. Read **WHATS_NEW_v5.md** for the shared photo/video colour editor, presets and automatic importable settings sidecars. Read **WHATS_NEW_v4.md** for stabilization, Smart Aim Mask and video background masking/transparent export. Read **WHATS_NEW_v3.md** for the numbered workflow, aspect-locked crop handles and the new video-loop editor. **WHATS_NEW_v2.md** covers naming blocks, pixel logo coordinates, transparent-background removal and cached previews.
+Read **release-notes/WHATS_NEW_v5.2.md** for the second pass on completed first-pass footage, residual-jitter controls and pass comparison. Read **release-notes/WHATS_NEW_v5.1.md** for precision shaft lock, the supplied MVI_5090 settings and before/after video. Read **release-notes/WHATS_NEW_v5.md** for the shared photo/video colour editor, presets and automatic importable settings sidecars. Read **release-notes/WHATS_NEW_v4.md** for stabilization, Smart Aim Mask and video background masking/transparent export. Read **release-notes/WHATS_NEW_v3.md** for the numbered workflow, aspect-locked crop handles and the new video-loop editor. **release-notes/WHATS_NEW_v2.md** covers naming blocks, pixel logo coordinates, transparent-background removal and cached previews.
 
 Colour Studio now includes a **Background** tab. Enable smart router-bit detection, choose **Quality AI** (BiRefNet), **Fast AI**, or the offline fallback, then set a solid background colour such as `#FFFFFF`. Quality AI downloads its local model the first time it is used; it does not upload photos. Tune mask threshold, grow/shrink and edge softness while watching the preview. Use **Apply to all images** to apply that background to every exported photo in the batch. **Apply & save defaults** keeps the smart treatment limited to the mainshot.
 
@@ -81,7 +96,7 @@ White removal is local, edge-connected white keying, not semantic segmentation. 
 
 ## Validation and troubleshooting
 
-See **VALIDATION.txt**. Run `.venv\Scripts\python.exe -m unittest discover -s tests -v` for automated tests. Linux virtual-display smoke tests exercised the native UI, preview, crop, naming dialog, export and settings persistence. Windows-native rendering, EXE building, live Shopify uploads and paid AI calls remain untested with your credentials.
+See **docs/VALIDATION.txt**. Run `.venv\Scripts\python.exe -m unittest discover -s tests -v` for automated tests. Linux virtual-display smoke tests exercised the native UI, preview, crop, naming dialog, export and settings persistence. Windows-native rendering, EXE building, live Shopify uploads and paid AI calls remain untested with your credentials.
 
 If setup fails, read the error in START.bat. If Tcl/Tk is missing, reinstall full Python including Tcl/Tk. Preserve `%LOCALAPPDATA%\AtlasPhotoStudio` to retain settings and duplicate-upload history.
 

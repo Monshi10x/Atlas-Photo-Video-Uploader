@@ -3,7 +3,7 @@ from pathlib import Path
 from dataclasses import replace
 import cv2
 import numpy as np
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from shaft_tracking import shaft_pose,shaft_plan,refine_shaft_matrix
 from video_effects import Effects,plan_transforms
 
