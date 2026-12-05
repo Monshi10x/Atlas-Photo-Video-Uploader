@@ -409,5 +409,56 @@ class TokenRecordTests(unittest.TestCase):
             self.assertEqual(shopify_api.request_access_token('atlas.myshopify.com', 'id', 'secret', details=True), ('tok', 86399))
 
 
+class VideoNamingTests(unittest.TestCase):
+    def test_video_name_uses_photo_blocks_with_suffix(self):
+        s = Settings()
+        stem, alt = core.video_names(s, 'Atlas Fluted Bit 12mm')
+        self.assertEqual(stem, 'Atlas Fluted Bit 12mm - 360 ROTATION VIDEO')
+        self.assertEqual(alt, 'Atlas Fluted Bit 12mm - 360 ROTATION VIDEO')
+        custom = Settings(filename_blocks='[{"kind":"text","value":"ATLAS","enabled":true},{"kind":"name","value":"","enabled":true},{"kind":"view","value":"","enabled":true}]')
+        self.assertEqual(core.video_names(custom, 'Bit')[0], 'ATLAS - Bit - 360 ROTATION VIDEO')
+        # Photo names are unchanged, and the mainshot suffix still wins for the first photo.
+        self.assertEqual(core.build_name(s.filename_blocks, 'Bit', 'Side', 2, ' - ', False, True), 'Bit - 02 - Side')
+        self.assertTrue(core.build_name(s.filename_blocks, 'Bit', 'Main', 1, ' - ', True, True).endswith(' - MAINSHOT CLOSEUP'))
+
+    def test_video_destination_never_overwrites(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            s = Settings(output_dir=tmp)
+            dest, alt, sidecars = core.video_destination(s, 'Bit', '.mp4')
+            self.assertEqual(dest.name, 'Bit - 360 ROTATION VIDEO.mp4'); self.assertEqual(sidecars.name, 'edit settings')
+            dest.write_bytes(b'x')
+            self.assertEqual(core.video_destination(s, 'Bit', '.mp4')[0].name, 'Bit - 02 - 360 ROTATION VIDEO.mp4')
+            with self.assertRaisesRegex(ValueError, 'export folder'): core.video_destination(Settings(), 'Bit', '.mp4')
+
+    def test_video_upload_stages_video_and_verifies_alt(self):
+        import hashlib, shopify_api
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / 'Bit - 360 ROTATION VIDEO.mp4'; p.write_bytes(b'video')
+            client = shopify_api.Shopify('atlas.myshopify.com', 'test'); alt = 'Bit - 360 ROTATION VIDEO'
+            calls = {}
+
+            def gql(query, variables):
+                if 'mutation Stage' in query:
+                    calls['stage'] = variables['input'][0]
+                    return {'stagedUploadsCreate': {'stagedTargets': [{'url': 'https://upload.test', 'resourceUrl': 'https://res.test/v', 'parameters': []}], 'userErrors': []}}
+                if 'mutation Attach' in query:
+                    calls['attach'] = variables['media'][0]; return {'productUpdate': {'userErrors': [], 'product': {'id': 'pid'}}}
+                self.fail('Unexpected operation: ' + query)
+            video = {'id': 'gid://shopify/Video/1', 'alt': alt}
+            media = [('Bit', []), ('Bit', [{**video, 'status': 'PROCESSING'}]), ('Bit', [{**video, 'status': 'READY'}])]
+            item = {'file': str(p), 'alt': alt, 'sha256': hashlib.sha256(b'video').hexdigest()}
+            with mock.patch.object(client, 'media', side_effect=media), mock.patch.object(client, 'gql', side_effect=gql),                     mock.patch('shopify_api.requests.post', return_value=mock.Mock(ok=True)), mock.patch('shopify_api.time.sleep'):
+                self.assertEqual(client.upload_video('pid', item, Path(tmp) / 'ledger.json', lambda m: None), 'ready')
+            self.assertEqual(calls['stage']['resource'], 'VIDEO'); self.assertEqual(calls['stage']['mimeType'], 'video/mp4')
+            self.assertEqual(calls['stage']['fileSize'], '5')
+            self.assertEqual(calls['attach']['mediaContentType'], 'VIDEO'); self.assertEqual(calls['attach']['alt'], alt)
+            self.assertEqual(shopify_api.media_type('a.MOV'), ('VIDEO', 'video/quicktime'))
+            self.assertEqual(shopify_api.media_type('a.png'), ('IMAGE', 'image/png'))
+
+    def test_sidecars_go_to_edit_settings(self):
+        import colour_video, inspect
+        self.assertIn('sidecar_dir', inspect.signature(colour_video.export_colour_loop).parameters)
+
+
 if __name__ == '__main__':
     unittest.main()

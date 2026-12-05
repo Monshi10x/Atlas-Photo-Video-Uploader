@@ -7,7 +7,8 @@ from PIL import Image
 ffmpeg = lazy_module('imageio_ffmpeg')
 from colour import validate,apply_colour,write_preset,payload
 
-def export_colour_loop(clip,start,end,destination,recipe,crop=None,edge=1080,logo_path='',logo_width=18,logo_x=0,logo_y=0,opacity=100,progress=lambda text:None):
+def export_colour_loop(clip,start,end,destination,recipe,crop=None,edge=1080,logo_path='',logo_width=18,logo_x=0,logo_y=0,opacity=100,progress=lambda text:None,sidecar_dir=None):
+ """``sidecar_dir`` holds the .colour.json and .loop.json files (default: next to the video)."""
  from core import load_image
  recipe=validate(recipe);clip.validate_bounds(start,end);dest=Path(destination)
  transparent=bool(getattr(clip,'effects',None) and clip.effects.remove_background and clip.effects.background=='transparent')
@@ -46,10 +47,11 @@ def export_colour_loop(clip,start,end,destination,recipe,crop=None,edge=1080,log
   verified,_=ffmpeg.count_frames_and_secs(str(path))
   if actual!=count or verified!=count:raise ValueError(f'Frame count verification failed: expected {count}, decoded {actual}, encoded {verified}; no output was published.')
   # Sidecar collisions must not silently overwrite another edit's recipe.
-  preset=dest.with_suffix(dest.suffix+'.colour.json');report=dest.with_suffix('.loop.json')
+  side=Path(sidecar_dir) if sidecar_dir else dest.parent
+  preset=side/(dest.name+'.colour.json');report=side/(dest.stem+'.loop.json')
   if preset.exists() or report.exists():raise ValueError('A settings sidecar already exists for this name; choose another filename.')
   with dest.open('xb') as out,path.open('rb') as source:shutil.copyfileobj(source,out)
  write_preset(preset,recipe)
- info={'source':getattr(clip,'original_source',clip.path),'start_frame':start,'matching_return_frame_excluded':end,'output_frames':count,'fps':clip.fps,'duration_seconds':count/clip.fps,'output_size':[ow,oh],'crop_source_pixels':[x,y,cw,ch],'bytes':dest.stat().st_size,'transparent':transparent,'audio':'removed','colour':payload(recipe),'effects':getattr(clip,'effect_report',None)}
+ info={'file':str(dest),'source':getattr(clip,'original_source',clip.path),'start_frame':start,'matching_return_frame_excluded':end,'output_frames':count,'fps':clip.fps,'duration_seconds':count/clip.fps,'output_size':[ow,oh],'crop_source_pixels':[x,y,cw,ch],'bytes':dest.stat().st_size,'transparent':transparent,'audio':'removed','colour':payload(recipe),'effects':getattr(clip,'effect_report',None)}
  with report.open('x',encoding='utf-8') as out:json.dump(info,out,indent=2)
  return info

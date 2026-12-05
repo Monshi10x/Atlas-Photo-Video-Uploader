@@ -319,6 +319,7 @@ def render(path, settings, main=False, preview=False, include_logo=True, backgro
 
 KINDS=('text','name','sequence','view')
 MAIN_SUFFIX='MAINSHOT CLOSEUP'
+VIDEO_SUFFIX='360 ROTATION VIDEO'
 def parse_blocks(raw):
     blocks=json.loads(raw)
     if not isinstance(blocks,list) or len(blocks)>30:raise ValueError('Names need a list of up to 30 blocks.')
@@ -326,19 +327,46 @@ def parse_blocks(raw):
         if not isinstance(b,dict) or b.get('kind') not in KINDS:raise ValueError('Invalid naming block.')
     return blocks
 
-def build_name(raw,product,view,index,separator,main=False,filename=False):
-    values={'name':product,'view':view,'sequence':f'{index:02d}'}
+def build_name(raw,product,view,index,separator,main=False,filename=False,suffix=None):
+    """Filename or alt text from the naming blocks. ``suffix`` (MAINSHOT CLOSEUP for the
+    mainshot, 360 ROTATION VIDEO for videos) is always kept at the end."""
+    values={'name':product,'view':view,'sequence':f'{index:02d}' if index else ''}
     parts=[str(b.get('value','')) if b['kind']=='text' else values[b['kind']] for b in parse_blocks(raw) if b.get('enabled',True)]
     result=separator.join(p.strip() for p in parts if p.strip())
-    if not result.strip():raise ValueError('Enable at least one non-empty naming block.')
-    # Keep the mandatory mainshot suffix at the END even with custom postfix blocks.
+    suffix=MAIN_SUFFIX if main else suffix
+    if not result.strip() and not suffix:raise ValueError('Enable at least one non-empty naming block.')
+    # Keep the mandatory suffix at the END even with custom postfix blocks.
     result=re.sub(r'\s+',' ',result).strip()
-    if main:
-        result=result.replace(MAIN_SUFFIX,'').strip(' -_')
-        result=result[:(150 if filename else 512)-len(MAIN_SUFFIX)-3].rstrip(' -_')+' - '+MAIN_SUFFIX
+    if suffix:
+        result=result.replace(suffix,'').strip(' -_')
+        result=result[:(150 if filename else 512)-len(suffix)-3].rstrip(' -_')
+        result=(result+' - '+suffix) if result else suffix
     if filename:return clean_name(result)
     if len(result)>512:raise ValueError('Alt text exceeds 512 characters; shorten the blocks.')
     return result
+
+def video_names(settings,product):
+    """(filename stem, alt text) for the 360 rotation video: the photo naming blocks
+    without view or sequence, with 360 ROTATION VIDEO at the end."""
+    stem=build_name(settings.filename_blocks,product,'',0,settings.separator,filename=True,suffix=VIDEO_SUFFIX)
+    alt=build_name(settings.alt_blocks,product,'',0,settings.separator,suffix=VIDEO_SUFFIX)
+    return stem,alt
+
+def video_destination(settings,product,ext):
+    """New file in the export folder for the video (never overwrites), plus its alt text
+    and the 'edit settings' folder for its sidecars."""
+    if not str(settings.output_dir).strip():raise ValueError('Choose an export folder in Photo workspace first.')
+    clean_name(product)  # 'Enter a product name.' when empty
+    stem,alt=video_names(settings,product)
+    folder=Path(settings.output_dir).expanduser().resolve();folder.mkdir(parents=True,exist_ok=True)
+    sidecars=folder/'edit settings';sidecars.mkdir(exist_ok=True)
+    def taken(name):
+        return (folder/name).exists() or (sidecars/(name+'.colour.json')).exists() or (sidecars/(Path(name).stem+'.loop.json')).exists()
+    name=stem+ext;n=2
+    while taken(name):
+        name=stem.removesuffix(' - '+VIDEO_SUFFIX).removesuffix(VIDEO_SUFFIX).rstrip(' -')[:130]
+        name=(name+f' - {n:02d} - ' if name else f'{n:02d} - ')+VIDEO_SUFFIX+ext;n+=1
+    return folder/name,alt,sidecars
 
 def encode(im, settings):
     limit = int(float(settings.max_mb)*1_000_000)

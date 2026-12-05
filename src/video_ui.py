@@ -171,6 +171,7 @@ class VideoPanel(ttk.Frame):
         self.export_note = ttk.Label(out, text='', style='Muted.TLabel', wraplength=640); self.export_note.pack(anchor='w', pady=4)
         row = ttk.Frame(out); row.pack(fill='x', pady=5)
         ttk.Button(row, text='Export looping video', style='Gold.TButton', command=self.export).pack(side='left')
+        ttk.Button(row, text='Approve & upload video', command=self.upload).pack(side='left', padx=(8, 0))
         self.colour_slot = ttk.Frame(row); self.colour_slot.pack(side='left', padx=8)   # Colour Studio button (studio_v5)
 
         # PREVIEW ------------------------------------------------------------------------------
@@ -250,6 +251,7 @@ class VideoPanel(ttk.Frame):
             name = {id(self.original): 'the loop as cut (step 1)', id(self.steadied): 'the loop after step 2',
                     id(self.processed): 'the loop after step 3'}.get(id(clip), 'the loop')
             text = f'Exports {name}, without its matching return frame. The Colour Studio grade is applied during export.'
+        if clip is not None: text += ' Saved to the photo export folder, named like the photos with "360 ROTATION VIDEO" at the end; Approve & upload adds it to the Shopify product from step 01.'
         self.export_note.configure(text=text)
 
     # --- Step 1 --------------------------------------------------------------------------
@@ -495,27 +497,76 @@ class VideoPanel(ttk.Frame):
         tick()
 
     # --- Step 4 --------------------------------------------------------------------------
-    def export(self):
-        if self.app.busy: return
+    def export_job(self):
+        """Read step 4 and the photo naming settings on the main thread.
+
+        Returns (signature, work) where ``work`` runs the export in a worker thread, or
+        raises ValueError with a message for the user."""
         clip = self.export_clip()
-        if clip is None: messagebox.showinfo('Video export', 'Open a video first.'); return
-        try:
-            a, b = self.bounds(clip); crop = tuple(int(self.crop[k].get()) for k in ('X', 'Y', 'Width', 'Height'))
-            edge = int(self.edge.get()); lx = int(self.logo_x.get()); ly = int(self.logo_y.get()); lw = float(self.logo_width.get()); opacity = float(self.opacity.get())
-            logo = self.app.vars['logo_path'].get() if self.logo_on.get() else ''
-            if self.logo_on.get() and not Path(logo).is_file(): raise ValueError('Choose the default logo in Photo workspace, or untick Atlas logo.')
-        except ValueError as e: messagebox.showerror('Video export', str(e)); return
+        if clip is None: raise ValueError('Open a video first.')
+        a, b = self.bounds(clip); crop = tuple(int(self.crop[k].get()) for k in ('X', 'Y', 'Width', 'Height'))
+        edge = int(self.edge.get()); lx = int(self.logo_x.get()); ly = int(self.logo_y.get()); lw = float(self.logo_width.get()); opacity = float(self.opacity.get())
+        logo = self.app.vars['logo_path'].get() if self.logo_on.get() else ''
+        if self.logo_on.get() and not Path(logo).is_file(): raise ValueError('Choose the default logo in Photo workspace, or untick Atlas logo.')
+        settings = self.app.get_settings(); product = self.app.name.get()
+        from core import video_names
+        video_names(settings, product)                     # naming errors show now, not in the worker
+        if not str(settings.output_dir).strip(): raise ValueError('Choose an export folder in Photo workspace first.')
         transparent = bool(getattr(clip, 'effects', None) and clip.effects.remove_background and clip.effects.background == 'transparent')
-        ext = '.mov' if transparent else '.mp4'
-        dest = filedialog.asksaveasfilename(title='Export loop with alpha' if transparent else 'Export loop', defaultextension=ext,
-                                            initialfile=Path(getattr(clip, 'original_source', clip.path)).stem + ' - LOOP' + ext,
-                                            filetypes=[('ProRes 4444 MOV' if transparent else 'H.264 MP4', '*' + ext)])
-        if not dest: return
-        self.stop(redraw=False); recipe = self.app.vars['colour_json'].get()
-        from colour_video import export_colour_loop
-        self.app.run_job('Grading, exporting and verifying the loop…',
-                         lambda: export_colour_loop(clip, a, b, dest, recipe, crop, edge, logo, lw, lx, ly, opacity, progress=lambda m: self.app.events.put(('log', m))),
-                         lambda info: self.app.status.set(f'Exported {dest} • {info["output_frames"]} frames • {info["bytes"] / 1e6:.2f} MB'))
+        recipe = self.app.vars['colour_json'].get()
+        signature = repr((id(clip), a, b, crop, edge, logo, lw, lx, ly, opacity, recipe, product, settings.filename_blocks,
+                          settings.alt_blocks, settings.separator, settings.output_dir))
+
+        def work():
+            import hashlib
+            from core import video_destination
+            from colour_video import export_colour_loop
+            dest, alt, sidecars = video_destination(settings, product, '.mov' if transparent else '.mp4')
+            info = export_colour_loop(clip, a, b, dest, recipe, crop, edge, logo, lw, lx, ly, opacity,
+                                      progress=lambda m: self.app.events.put(('log', m)), sidecar_dir=sidecars)
+            digest = hashlib.sha256()
+            with open(dest, 'rb') as f:
+                for chunk in iter(lambda: f.read(1 << 20), b''): digest.update(chunk)
+            return {**info, 'file': str(dest), 'alt': alt, 'sha256': digest.hexdigest()}
+        return signature, work
+
+    def export(self, then=None):
+        """Export the loop into the photo export folder, named like the photos with
+        "360 ROTATION VIDEO" at the end. ``then`` runs after a successful export."""
+        if self.app.busy: return
+        try: signature, work = self.export_job()
+        except ValueError as e: messagebox.showerror('Video export', str(e)); return
+        self.stop(redraw=False)
+
+        def done(info):
+            self.video_export = info; self.video_export_signature = signature
+            self.app.status.set(f'Exported {Path(info["file"]).name} • {info["output_frames"]} frames • {info["bytes"] / 1e6:.2f} MB')
+            if then: self.after_idle(then)
+        self.app.run_job('Grading, exporting and verifying the loop…', work, done)
+
+    def upload(self):
+        """Upload the exported video to the Shopify product chosen in Photo workspace step 01."""
+        if self.app.busy: return
+        try:
+            client = self.app.client(); product = self.app.product
+            if not product or product['shop'] != client.shop: raise ValueError('Search and select a Shopify product in Photo workspace step 01 first.')
+            signature, _ = self.export_job()
+        except Exception as e: messagebox.showerror('Upload video', str(e)); return
+        video = getattr(self, 'video_export', None)
+        if not video or getattr(self, 'video_export_signature', None) != signature or not Path(video['file']).is_file():
+            if messagebox.askyesno('Approve & upload video', 'There is no up-to-date export of this video.\n\nExport it now, then upload?'):
+                self.export(then=self.upload)
+            return
+        if not messagebox.askyesno('Approve upload', f'Upload the 360 rotation video to:\n{product["title"]}\n{client.shop}\n\n'
+                                   f'File: {Path(video["file"]).name}\nAlt text: {video["alt"]}\n\n'
+                                   "It is added after the product's existing media. Continue?"): return
+        from legacy_ui import DATA
+        pid = product['id']; item = {k: video[k] for k in ('file', 'alt', 'sha256')}
+
+        def done(state):
+            self.app.status.set('Video uploaded and verified on Shopify.' if state == 'ready'
+                                else 'Video uploaded. Shopify is still processing it; it appears on the product when done.')
+        self.app.run_job('Uploading the video to Shopify…', lambda: client.upload_video(pid, item, DATA / 'uploads.json', lambda m: self.app.events.put(('log', m))), done)
 
     def close(self):
         self.stop(redraw=False)

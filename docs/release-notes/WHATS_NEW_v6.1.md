@@ -23,6 +23,18 @@ A dropdown next to **Approve & upload** (step 06) chooses what's uploaded: **Sel
 - If there's no up-to-date export of that choice, the app offers to export it now and then carries on with the upload. It keeps the logo choice of your last export (with logo if you haven't exported yet).
 - The confirmation names the scope, the image count, the product and the store before anything is published.
 
+## Video export: photo naming and Shopify upload
+
+Step 4 of the video loop studio now names and uploads the video the same way as the photos.
+
+- **Name and alt text:** built from the same filename and alt-text blocks as the photos, without the view and sequence blocks, with **360 ROTATION VIDEO** at the end, e.g. `Atlas Fluted Bit 12mm - 360 ROTATION VIDEO.mp4`.
+- **Where it's saved:** **Export looping video** saves straight into the photo export folder (no save dialog). The colour preset and loop report go in its `edit settings` subfolder, like the photos' sidecars. An existing file is never overwritten: a second export becomes `… - 02 - 360 ROTATION VIDEO.mp4`.
+- **Approve & upload video:** uploads the export to the Shopify product chosen in Photo workspace step 01, with the alt text above. If there's no up-to-date export, the app offers to export first.
+  - The video is added after the product's existing media. A later photo upload still puts the photos first.
+  - The app waits up to 10 minutes for Shopify to finish processing the video. If processing takes longer, the video still appears on the product once it finishes.
+  - The same upload ledger as the photos prevents duplicate uploads.
+- **Transparent exports:** these upload as ProRes `.mov`. Shopify transcodes uploaded videos, so the transparency isn't kept on the storefront. For Shopify, a solid background colour in step 3 is the better choice.
+
 ## Connect Shopify
 
 Step 01 (*Match the Shopify product*) shows a green **Connect Shopify** button whenever there's no valid 24-hour access token.

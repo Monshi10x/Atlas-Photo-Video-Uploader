@@ -11,6 +11,13 @@ STAGE='''mutation Stage($input: [StagedUploadInput!]!) { stagedUploadsCreate(inp
 ATTACH='''mutation Attach($product: ProductUpdateInput!, $media: [CreateMediaInput!]) { productUpdate(product: $product, media: $media) { product { id } userErrors { field message } } }'''
 REORDER='''mutation Reorder($id: ID!, $moves: [MoveInput!]!) { productReorderMedia(id: $id, moves: $moves) { job { id done } mediaUserErrors { field message } } }'''
 JOB='''query Job($id: ID!) { job(id: $id) { id done } }'''
+MIME={'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.mp4':'video/mp4','.mov':'video/quicktime'}
+def media_type(path):
+    """('IMAGE' | 'VIDEO', mime type) for an exported file."""
+    suffix=Path(path).suffix.lower()
+    if suffix not in MIME: raise ValueError(f'Shopify upload does not support {suffix or "this"} files.')
+    return ('VIDEO' if MIME[suffix].startswith('video/') else 'IMAGE'),MIME[suffix]
+
 class Shopify:
     def __init__(self,shop,token):
         shop=shop.strip().lower().removeprefix('https://').rstrip('/')
@@ -40,42 +47,48 @@ class Shopify:
             title=p['title']; m=p['media']; all_media.extend(m['nodes'])
             if not m['pageInfo']['hasNextPage']: return title,all_media
             cursor=m['pageInfo']['endCursor']
+    def attach(self,pid,item,existing,state,state_path,log):
+        """Stage, transfer and attach one exported file (image or video); returns its media id.
+        ``existing`` is updated in place with the product's media after attaching."""
+        path=Path(item['file']); digest=hashlib.sha256(path.read_bytes()).hexdigest()
+        if digest!=item['sha256']: raise ValueError('An exported file changed. Export again before upload.')
+        key=hashlib.sha256((self.shop+pid+digest+item['alt']).encode()).hexdigest()
+        saved=state.get(key)
+        if saved and saved['id'] in {m['id'] for m in existing}:
+            found=next(m for m in existing if m['id']==saved['id'])
+            if found['status']=='FAILED': raise RuntimeError('Previously uploaded media failed Shopify processing. Check product media before retrying.')
+            log('Already uploaded: '+path.name); return saved['id']
+        # Refuse ambiguous reattachment after interrupted writes; user checks Shopify.
+        conflicts=[m for m in existing if m['alt']==item['alt']]
+        if conflicts: raise RuntimeError(f'An existing image or video on this product has the alt text "{item["alt"]}". Check Shopify before retrying, or change the view label and re-export.')
+        kind,mime=media_type(path)
+        stage={'filename':path.name,'mimeType':mime,'resource':'VIDEO' if kind=='VIDEO' else 'PRODUCT_IMAGE','httpMethod':'POST'}
+        if kind=='VIDEO': stage['fileSize']=str(path.stat().st_size)
+        target=self.check(self.gql(STAGE,{'input':[stage]})['stagedUploadsCreate'])['stagedTargets'][0]
+        with path.open('rb') as f:
+            try:
+                r=requests.post(target['url'],data=[(p['name'],p['value']) for p in target['parameters']],files={'file':(path.name,f,mime)},timeout=120 if kind=='IMAGE' else 1800)
+            except requests.RequestException: raise RuntimeError('Staged file transfer failed. Nothing was attached for this file.') from None
+            if not r.ok: raise RuntimeError(f'Staged transfer failed: HTTP {r.status_code}.')
+        before={m['id'] for m in existing}
+        self.check(self.gql(ATTACH,{'product':{'id':pid},'media':[{'originalSource':target['resourceUrl'],'mediaContentType':kind,'alt':item['alt']}]})['productUpdate'])
+        for _ in range(15):
+            _,existing[:]=self.media(pid)
+            new=[m for m in existing if m['id'] not in before and m['alt']==item['alt']]
+            if new: break
+            time.sleep(2)
+        if len(new)!=1: raise RuntimeError('Could not identify the attached media. Check Shopify before retrying; upload stopped.')
+        mid=new[0]['id']
+        state[key]={'id':mid,'product':pid,'file':path.name}
+        temp=state_path.with_suffix('.tmp'); temp.write_text(json.dumps(state,indent=2)); temp.replace(state_path)
+        log('Attached: '+path.name)
+        return mid
     def upload(self,pid,images,state_path,log):
         state_path=Path(state_path)
         state=json.loads(state_path.read_text()) if state_path.exists() else {}
-        title,existing=self.media(pid); media_ids={m['id'] for m in existing}
-        ids=[]; pending=[]
+        title,existing=self.media(pid); ids=[]
         # Duplicate prevention uses the local success ledger, scoped to store/product/content/alt.
-        for im in images:
-            path=Path(im['file']); digest=hashlib.sha256(path.read_bytes()).hexdigest()
-            if digest!=im['sha256']: raise ValueError('An exported file changed. Export again before upload.')
-            key=hashlib.sha256((self.shop+pid+digest+im['alt']).encode()).hexdigest()
-            saved=state.get(key)
-            if saved and saved['id'] in media_ids:
-                found=next(m for m in existing if m['id']==saved['id'])
-                if found['status']=='FAILED': raise RuntimeError('Previously uploaded image failed Shopify processing. Check product media before retrying.')
-                log('Already uploaded: '+path.name); ids.append(saved['id']); continue
-            # Refuse ambiguous reattachment after interrupted writes; user checks Shopify.
-            conflicts=[m for m in existing if m['alt']==im['alt']]
-            if conflicts: raise RuntimeError(f'An existing image has alt text "{im["alt"]}". Check Shopify before retrying, or change the view label and re-export.')
-            target=self.check(self.gql(STAGE,{'input':[{'filename':path.name,'mimeType':'image/jpeg' if path.suffix.lower()=='.jpg' else 'image/png','resource':'PRODUCT_IMAGE','httpMethod':'POST'}]})['stagedUploadsCreate'])['stagedTargets'][0]
-            with path.open('rb') as f:
-                try:
-                    r=requests.post(target['url'],data=[(p['name'],p['value']) for p in target['parameters']],files={'file':(path.name,f,'image/jpeg' if path.suffix=='.jpg' else 'image/png')},timeout=120)
-                except requests.RequestException: raise RuntimeError('Staged file transfer failed. No image was attached for this file.') from None
-                if not r.ok: raise RuntimeError(f'Staged transfer failed: HTTP {r.status_code}.')
-            before={m['id'] for m in existing}
-            self.check(self.gql(ATTACH,{'product':{'id':pid},'media':[{'originalSource':target['resourceUrl'],'mediaContentType':'IMAGE','alt':im['alt']}]})['productUpdate'])
-            for _ in range(15):
-                _,existing=self.media(pid)
-                new=[m for m in existing if m['id'] not in before and m['alt']==im['alt']]
-                if new: break
-                time.sleep(2)
-            if len(new)!=1: raise RuntimeError('Could not identify attached image. Check Shopify before retrying; upload stopped.')
-            mid=new[0]['id']; ids.append(mid)
-            state[key]={'id':mid,'product':pid,'file':path.name}
-            temp=state_path.with_suffix('.tmp'); temp.write_text(json.dumps(state,indent=2)); temp.replace(state_path)
-            log('Attached: '+path.name)
+        for im in images: ids.append(self.attach(pid,im,existing,state,state_path,log))
         for _ in range(30):
             _,existing=self.media(pid); statuses={m['id']:m['status'] for m in existing}
             if any(statuses.get(mid)=='FAILED' for mid in ids): raise RuntimeError('Shopify could not process an uploaded image. Check the product media.')
@@ -93,6 +106,25 @@ class Shopify:
         if any(m['alt']!=expected[m['id']] for m in final if m['id'] in expected): raise RuntimeError('Images attached, but alt-text verification failed. Check Shopify.')
         if [m['id'] for m in final[:len(ids)]]!=ids: raise RuntimeError('Images uploaded, but order verification failed. Check product media.')
         log(f'Verified {len(ids)} images on {title}. Existing photos retained after this batch.')
+    def upload_video(self,pid,video,state_path,log,wait=600):
+        """Attach the exported 360 rotation video after the product's existing media.
+
+        Returns 'ready', or 'processing' when Shopify is still transcoding after ``wait`` s
+        (the video then appears on the product by itself; the ledger prevents duplicates)."""
+        state_path=Path(state_path)
+        state=json.loads(state_path.read_text()) if state_path.exists() else {}
+        title,existing=self.media(pid)
+        mid=self.attach(pid,video,existing,state,state_path,log)
+        deadline=time.time()+wait
+        while True:
+            _,existing=self.media(pid); found=next((m for m in existing if m['id']==mid),None)
+            if found is None: raise RuntimeError('The uploaded video is no longer on the product. Check Shopify.')
+            if found['alt']!=video['alt']: raise RuntimeError('Video attached, but alt-text verification failed. Check Shopify.')
+            if found['status']=='FAILED': raise RuntimeError('Shopify could not process the video. Check the product media.')
+            if found['status']=='READY': log(f'Verified the 360 rotation video on {title}.'); return 'ready'
+            if time.time()>deadline:
+                log('Video attached; Shopify is still processing it. It appears on the product when processing finishes.'); return 'processing'
+            log('Shopify is processing the video…'); time.sleep(5)
 
 
 def request_access_token(shop,client_id,client_secret,details=False):
