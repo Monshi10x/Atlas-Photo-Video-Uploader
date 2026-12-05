@@ -7,7 +7,6 @@ with 4x supersampling for smooth corners. Images keep real alpha; the theme puts
 a background fill element underneath so they blend over the parent colour.
 """
 from dataclasses import dataclass, field
-import numpy as np
 from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFilter
 
 SS = 4  # supersampling factor for anti-aliased edges
@@ -45,12 +44,13 @@ def _paint(size, box, paint):
     """Solid RGBA colour or ('v', top, bottom) vertical gradient across ``box``."""
     w, h = size
     if isinstance(paint, tuple) and paint and paint[0] == 'v':
-        top, bottom = np.array(rgba(paint[1]), float), np.array(rgba(paint[2]), float)
+        # Pure Pillow (no NumPy) so the theme renders without loading heavy libraries.
+        top, bottom = rgba(paint[1]), rgba(paint[2])
         y0, y1 = box[1], box[3]
-        t = np.clip((np.arange(h) + .5 - y0) / max(1, y1 - y0), 0, 1)[:, None]
-        rows = top + (bottom - top) * t
-        arr = np.repeat(rows[:, None, :], w, axis=1).round().astype(np.uint8)
-        return Image.fromarray(arr, 'RGBA')
+        column = Image.new('RGBA', (1, h))
+        column.putdata([tuple(round(top[c] + (bottom[c] - top[c]) * min(1, max(0, (y + .5 - y0) / max(1, y1 - y0))))
+                              for c in range(4)) for y in range(h)])
+        return column.resize((w, h), Image.Resampling.NEAREST)
     return Image.new('RGBA', size, rgba(paint))
 
 
@@ -113,23 +113,23 @@ def render(recipe, box_size, margins=(0, 0, 0, 0), scale=1.0, fade=True):
                 layer = layer.filter(ImageFilter.GaussianBlur(sh.blur * s / 2))  # CSS blur radius = 2 sigma
             glow.alpha_composite(layer)
         if fade and any(margins):
-            alpha = np.asarray(glow.getchannel('A'), float)
-            h, w = alpha.shape
-            ramp = np.ones_like(alpha)
-            for edge, m in (('l', ml), ('t', mt), ('r', mr), ('b', mb)):
-                if not m:
-                    continue
-                d = np.arange(m, dtype=float)
-                f = np.clip((d + 1) / max(1, m * .7), 0, 1)
-                if edge == 'l':
-                    ramp[:, :m] *= f[None, :]
-                elif edge == 'r':
-                    ramp[:, w - m:] *= f[::-1][None, :]
-                elif edge == 't':
-                    ramp[:m, :] *= f[:, None]
-                else:
-                    ramp[h - m:, :] *= f[::-1][:, None]
-            glow.putalpha(Image.fromarray((alpha * ramp).round().astype(np.uint8), 'L'))
+            w, h = size
+
+            def edge_ramp(length, start, end):
+                """1 in the middle, falling to ~0 across ``start``/``end`` margin pixels."""
+                values = []
+                for i in range(length):
+                    f = 1.0
+                    if start and i < start:
+                        f *= min(1, (i + 1) / max(1, start * .7))
+                    if end and i >= length - end:
+                        f *= min(1, (length - i) / max(1, end * .7))
+                    values.append(round(f * 255))
+                return values
+            row = Image.new('L', (w, 1)); row.putdata(edge_ramp(w, ml, mr))
+            col = Image.new('L', (1, h)); col.putdata(edge_ramp(h, mt, mb))
+            ramp = ImageChops.multiply(row.resize(size), col.resize(size))
+            glow.putalpha(ImageChops.multiply(glow.getchannel('A'), ramp))
         out.alpha_composite(glow)
 
     for outer, inner, colour in recipe.rings:
@@ -175,17 +175,19 @@ def draw_mark(image, kind, colour, scale=1.0):
 def glint(width, height=9, scale=1.0):
     """The .glint divider: 1px gold gradient line with a soft 10px gold glow."""
     w, h = max(2, int(width)), max(3, round(height * scale))
-    x = np.linspace(0, 1, w)
     stops = [(0, (245, 169, 0, 0)), (.25, (245, 169, 0, 255)), (.5, (255, 242, 184, 255)), (.75, (245, 169, 0, 255)), (1, (245, 169, 0, 0))]
-    line = np.zeros((w, 4))
-    for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
-        sel = (x >= p0) & (x <= p1)
-        t = ((x[sel] - p0) / (p1 - p0))[:, None]
-        line[sel] = np.array(c0) + (np.array(c1) - np.array(c0)) * t
-    img = np.zeros((h, w, 4), np.uint8)
-    img[h // 2] = line.round().astype(np.uint8)
-    out = Image.fromarray(img, 'RGBA')
-    glow = Image.fromarray(img, 'RGBA').filter(ImageFilter.GaussianBlur(5 * scale))
+
+    def colour_at(x):
+        for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
+            if x <= p1:
+                t = (x - p0) / (p1 - p0)
+                return tuple(round(c0[i] + (c1[i] - c0[i]) * t) for i in range(4))
+        return stops[-1][1]
+    line = Image.new('RGBA', (w, 1))
+    line.putdata([colour_at(i / max(1, w - 1)) for i in range(w)])
+    out = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    out.paste(line, (0, h // 2))
+    glow = out.filter(ImageFilter.GaussianBlur(5 * scale))
     glow.putalpha(glow.getchannel('A').point(lambda a: round(a * .25)))
     glow.alpha_composite(out)
     return glow

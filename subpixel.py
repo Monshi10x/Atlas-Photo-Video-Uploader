@@ -1,6 +1,8 @@
 """Continuous-coordinate linear/cubic resampling for tiny corrections."""
-import numpy as np
-from scipy.ndimage import affine_transform,spline_filter
+from lazy import lazy_module, lazy_function  # heavy libraries load on first use
+np = lazy_module('numpy')
+affine_transform = lazy_function('scipy.ndimage', 'affine_transform')
+spline_filter = lazy_function('scipy.ndimage', 'spline_filter')
 
 
 class SubpixelSampler:

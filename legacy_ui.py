@@ -1,16 +1,18 @@
 from __future__ import annotations
-import json, os, queue, threading, tkinter as tk
+import json, os, queue, threading, time, tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
 from dataclasses import asdict, fields
 from PIL import Image, ImageTk, ImageOps
 from core import Settings, SUPPORTED, load_image, render, choose_local, choose_ai, export_batch
-from shopify_api import Shopify, request_access_token
+from shopify_api import Shopify, request_access_token, save_token_record, read_token_record, token_valid, token_fingerprint, normalise_shop
 from theme import apply_theme, make_glint, throttle_resize, CANVAS
+from lazy import preload
 
 DATA=Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.config')))/'AtlasPhotoStudio'
 DATA.mkdir(parents=True,exist_ok=True)
 CONFIG=DATA/'settings.json'
+TOKEN_RECORD=DATA/'shopify-token.json'   # shop, expiry and token fingerprint; never the token
 
 class App(tk.Tk):
     def __init__(self):
@@ -23,6 +25,7 @@ class App(tk.Tk):
         self.square=tk.BooleanVar(value=self.settings.square); self.watch=tk.BooleanVar(value=False)
         self.name=tk.StringVar(value='Atlas Tools TCT Router Bit 3F 8x22 ZrN'); self.view=tk.StringVar(value='Main'); self.status=tk.StringVar(value='Choose your edited photos and logo to begin.')
         self.client_id=tk.StringVar(); self.client_secret=tk.StringVar(); self.token=tk.StringVar(); self.ai_key=tk.StringVar(); self.search=tk.StringVar(); self.selected=tk.BooleanVar(value=True)
+        self.token_record=read_token_record(TOKEN_RECORD)
         self.load_secrets()
         apply_theme(self)
         # Everything lives in one shell frame so window resizing can be throttled (theme.throttle_resize).
@@ -39,15 +42,35 @@ class App(tk.Tk):
         self.build_workspace(); self.build_connections()
         self.status_label=ttk.Label(shell,textvariable=self.status,padding=(20,10),style='Status.TLabel'); self.status_label.pack(fill='x')
         self.after(100,self.pump); self.after(2500,self.poll_watch)
+        for var in (self.token,self.vars['shop']):var.trace_add('write',lambda *a:self.connection_changed())
+        self.after_idle(self.watch_connection)
+        # Image libraries load lazily (lazy.py); warm them up once the window is showing.
+        self.after(800,preload)
         self.protocol('WM_DELETE_WINDOW',self.close)
     def load_secrets(self):
-        try:
-            import keyring
-            self.client_id.set(keyring.get_password('AtlasPhotoStudio','client_id') or '')
-            self.client_secret.set(keyring.get_password('AtlasPhotoStudio','client_secret') or '')
-            self.token.set(keyring.get_password('AtlasPhotoStudio','shopify') or '')
-            self.ai_key.set(keyring.get_password('AtlasPhotoStudio','openai') or '')
-        except Exception: pass
+        """Read saved credentials in the background: importing keyring and reading Credential
+        Manager takes ~0.2 s, which used to delay the window. Values never overwrite typed input."""
+        def work():
+            values={}
+            try:
+                import keyring
+                for attr,name in (('client_id','client_id'),('client_secret','client_secret'),('token','shopify'),('ai_key','openai')):
+                    values[attr]=keyring.get_password('AtlasPhotoStudio',name) or ''
+            except Exception: pass
+            self.events.put(('call',lambda:self.apply_secrets(values)))
+        threading.Thread(target=work,name='atlas-secrets',daemon=True).start()
+    def apply_secrets(self,values):
+        for attr,value in values.items():
+            var=getattr(self,attr)
+            if value and not var.get():var.set(value)
+    # --- Shopify connection state ------------------------------------------------------
+    def shopify_connected(self):
+        """True when the current token is a 24-hour token obtained here and not about to expire."""
+        return token_valid(self.token_record,self.vars['shop'].get(),self.token.get())
+    def connection_changed(self):
+        getattr(self,'update_connection',lambda:None)()
+    def watch_connection(self):
+        self.connection_changed();self.after(60_000,self.watch_connection)
     def row_entry(self,parent,label,var,width=40):
         frame=ttk.Frame(parent); frame.pack(fill='x',pady=5)
         ttk.Label(frame,text=label,width=21).pack(side='left'); e=ttk.Entry(frame,textvariable=var,width=width); e.pack(side='left',fill='x',expand=True); return frame
@@ -246,7 +269,8 @@ class App(tk.Tk):
             while True:
                 event=self.events.get_nowait()
                 if event[0]=='done': self.busy=False; event[1](event[2])
-                elif event[0]=='error': self.busy=False; self.status.set('Stopped: '+event[1]); messagebox.showerror('Operation stopped',event[1])
+                elif event[0]=='error': self.busy=False; self.status.set('Stopped: '+event[1]); messagebox.showerror('Operation stopped',event[1]); self.connection_changed()
+                elif event[0]=='call': event[1]()
                 else:self.status.set(event[1])
         except queue.Empty:pass
         self.after(100,self.pump)
@@ -284,9 +308,15 @@ class App(tk.Tk):
         self.run_job('Exporting all photos' if all_images else 'Exporting selected photos',lambda:export_batch(rows,product,settings,include_logo),done)
     def generate_token(self):
         shop=self.vars['shop'].get(); cid=self.client_id.get(); secret=self.client_secret.get()
-        def done(token):
-            self.token.set(token); self.status.set('Access token ready. Valid for about 24 hours; refresh here when needed.')
-        self.run_job('Requesting Shopify access token…',lambda:request_access_token(shop,cid,secret),done)
+        def done(result):
+            token,expires_in=result;expires_at=time.time()+expires_in
+            self.token_record={'shop':normalise_shop(shop),'token':token_fingerprint(token),'expires_at':expires_at}
+            try:save_token_record(TOKEN_RECORD,shop,token,expires_at)
+            except OSError:pass  # still valid for this session
+            self.token.set(token);self.connection_changed()
+            self.status.set('Connected to Shopify. Access token valid until '+time.strftime('%H:%M on %d %b',time.localtime(expires_at))+'.')
+        self.run_job('Connecting to Shopify…',lambda:request_access_token(shop,cid,secret,details=True),done)
+        self.connection_changed()
     def client(self):return Shopify(self.vars['shop'].get(),self.token.get())
     def find_products(self):
         try:client=self.client(); q=self.search.get().strip()

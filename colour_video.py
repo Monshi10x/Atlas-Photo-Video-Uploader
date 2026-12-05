@@ -1,9 +1,10 @@
 """Colour-managed final video pass; logo is composited after grading."""
 import json,tempfile,shutil
 from pathlib import Path
-import numpy as np
+from lazy import lazy_module  # heavy libraries load on first use
+np = lazy_module('numpy')
 from PIL import Image
-import imageio_ffmpeg as ffmpeg
+ffmpeg = lazy_module('imageio_ffmpeg')
 from colour import validate,apply_colour,write_preset,payload
 
 def export_colour_loop(clip,start,end,destination,recipe,crop=None,edge=1080,logo_path='',logo_width=18,logo_x=0,logo_y=0,opacity=100,progress=lambda text:None):

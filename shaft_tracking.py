@@ -4,8 +4,9 @@ The tracking band must contain a straight, contrasting shaft with background on
 both sides. Rigid transforms preserve the tool's shape and deliberate spin.
 """
 import math
-import cv2
-import numpy as np
+from lazy import lazy_module  # heavy libraries load on first use
+cv2 = lazy_module('cv2')
+np = lazy_module('numpy')
 
 
 def shaft_pose(rgb, roi, contrast=18):

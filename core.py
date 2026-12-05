@@ -4,9 +4,10 @@ import base64, hashlib, io, json, re, time
 from pathlib import Path
 from dataclasses import dataclass, asdict, replace
 from functools import lru_cache
-from scipy import ndimage
-import numpy as np
-import cv2
+from lazy import lazy_module  # heavy libraries load on first use
+ndimage = lazy_module('scipy.ndimage')
+np = lazy_module('numpy')
+cv2 = lazy_module('cv2')
 from PIL import Image, ImageOps, ImageCms, ImageFile, ImageColor
 
 SUPPORTED = {'.jpg', '.jpeg', '.png', '.webp', '.tif', '.tiff', '.bmp'}

@@ -1,5 +1,6 @@
 """Numbered photo workflow and aspect-constrained crop interactions."""
 import json
+import time
 import tkinter as tk
 from tkinter import ttk,messagebox
 from pathlib import Path
@@ -20,7 +21,11 @@ class App(V2):
     def group(self,parent,title):return ttk.LabelFrame(parent,text=title,padding=card_padding(10,6),style='Step.TLabelframe')
     def build_workspace(self):
         match=self.group(self.work,'01 / MATCH THE SHOPIFY PRODUCT');match.pack(fill='x',pady=(0,8))
-        row=ttk.Frame(match);row.pack(fill='x')
+        # Shown only while there is no valid 24-hour Shopify token (see update_connection).
+        self.connect_row=ttk.Frame(match)
+        self.connect_button=ttk.Button(self.connect_row,text='Connect Shopify',style='Green.TButton',command=self.connect_shopify);self.connect_button.pack(side='left')
+        self.connect_note=ttk.Label(self.connect_row,text='',style='Muted.TLabel');self.connect_note.pack(side='left',padx=12)
+        row=self.match_row=ttk.Frame(match);row.pack(fill='x')
         ttk.Label(row,text='Title / sku:CODE').pack(side='left',padx=(0,8));ttk.Entry(row,textvariable=self.search,width=36).pack(side='left',fill='x',expand=True)
         ttk.Button(row,text='Search Shopify',command=self.find_products).pack(side='left',padx=8)
         ttk.Button(row,text='Use selected product',command=self.use_product).pack(side='left')
@@ -78,6 +83,31 @@ class App(V2):
         visual={'logo_path','logo_x','logo_y','logo_width','logo_opacity','longest_edge','white_threshold','white_feather','preview_edge','main_logo','crop_boxes'}
         for key,var in self.vars.items():var.trace_add('write',lambda *a,k=key:self.schedule_preview() if k in visual else self.update_names())
         self.name.trace_add('write',lambda *a:self.update_names());self.square.trace_add('write',lambda *a:self.schedule_preview())
+    def connect_shopify(self):
+        """Get a 24-hour token straight away, or open Connections at the first missing field."""
+        if self.busy:return
+        missing=[label for label,var in (('store domain',self.vars['shop']),('app Client ID',self.client_id),('app Client Secret',self.client_secret)) if not var.get().strip()]
+        if missing:
+            tabs=self.work.master;tabs.select(tabs.tabs()[-1])
+            self.status.set('Enter the '+', '.join(missing)+' in Connections & setup, then click Connect Shopify (or Get / refresh 24-hour token).')
+            return
+        self.generate_token()
+    def update_connection(self):
+        """Show the green Connect Shopify row until a valid 24-hour token has been obtained."""
+        if not hasattr(self,'connect_row'):return
+        shop=self.vars['shop'].get().strip()
+        if self.shopify_connected():
+            if self.connect_row.winfo_manager():self.connect_row.pack_forget()
+            until=time.strftime('%H:%M on %d %b',time.localtime(float(self.token_record['expires_at'])))
+            if not self.product:self.product_label.configure(text=f'Upload target: none selected • connected to {shop} until {until}')
+            return
+        if not self.connect_row.winfo_manager():self.connect_row.pack(fill='x',pady=(0,8),before=self.match_row)
+        connecting=self.busy and 'Connecting' in self.status.get()
+        self.connect_button.configure(text='Connecting…' if connecting else 'Connect Shopify',state='disabled' if connecting else 'normal')
+        if self.token.get().strip():note="The access token has expired or wasn't fetched in this app. Connect to get a new 24-hour token."
+        else:note='No valid 24-hour access token. Connect to search products and upload.'
+        self.connect_note.configure(text=note)
+        if not self.product:self.product_label.configure(text='Upload target: none selected')
     def show_product_list(self,count):
         """The Shopify results list only takes space once a search has returned results."""
         if count and not self.product_list.winfo_manager():self.product_list.pack(fill='x',pady=5,before=self.product_label)

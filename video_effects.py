@@ -2,11 +2,12 @@
 from dataclasses import dataclass,asdict,replace
 from pathlib import Path
 import json,math,tempfile,shutil
-import numpy as np
-import cv2
-from scipy.ndimage import gaussian_filter1d
+from lazy import lazy_module, lazy_function  # heavy libraries load on first use
+np = lazy_module('numpy')
+cv2 = lazy_module('cv2')
+gaussian_filter1d = lazy_function('scipy.ndimage', 'gaussian_filter1d')
 from PIL import Image
-import imageio_ffmpeg as ffmpeg
+ffmpeg = lazy_module('imageio_ffmpeg')
 from video_core import VideoClip
 from shaft_tracking import shaft_pose,shaft_plan,refine_shaft_matrix
 

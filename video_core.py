@@ -3,9 +3,10 @@ from __future__ import annotations
 import json, math, os, shutil, subprocess, tempfile
 from pathlib import Path
 from dataclasses import dataclass
-import numpy as np
+from lazy import lazy_module  # heavy libraries load on first use
+np = lazy_module('numpy')
 from PIL import Image
-import imageio_ffmpeg as ffmpeg
+ffmpeg = lazy_module('imageio_ffmpeg')
 
 @dataclass
 class LoopCandidate:

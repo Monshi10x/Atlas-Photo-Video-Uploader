@@ -4,9 +4,10 @@ Only the selected stable shank is modelled. Rotating flutes are deliberately
 excluded: forcing their changing silhouette onto one template changes the spin.
 """
 import math
-import cv2
-import numpy as np
-from scipy.ndimage import gaussian_filter1d
+from lazy import lazy_module, lazy_function  # heavy libraries load on first use
+cv2 = lazy_module('cv2')
+np = lazy_module('numpy')
+gaussian_filter1d = lazy_function('scipy.ndimage', 'gaussian_filter1d')
 
 
 STRATEGIES={'legacy':'Legacy shaft edges','robust':'Robust multi-band edges',

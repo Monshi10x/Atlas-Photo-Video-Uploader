@@ -1,8 +1,9 @@
 """Deterministic display-referred colour recipes shared by photos and video."""
 import json,math
 from pathlib import Path
-import numpy as np
-import cv2
+from lazy import lazy_module  # heavy libraries load on first use
+np = lazy_module('numpy')
+cv2 = lazy_module('cv2')
 from PIL import Image
 
 # key, label, minimum, maximum, default; no hidden per-frame auto exposure.

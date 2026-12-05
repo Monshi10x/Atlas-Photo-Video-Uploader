@@ -2,10 +2,11 @@
 from pathlib import Path
 from dataclasses import asdict,replace
 import copy,hashlib,math,tempfile
-import cv2
-import numpy as np
-from scipy.ndimage import gaussian_filter1d
-import imageio_ffmpeg as ffmpeg
+from lazy import lazy_module, lazy_function  # heavy libraries load on first use
+cv2 = lazy_module('cv2')
+np = lazy_module('numpy')
+gaussian_filter1d = lazy_function('scipy.ndimage', 'gaussian_filter1d')
+ffmpeg = lazy_module('imageio_ffmpeg')
 from shaft_tracking import shaft_pose
 
 

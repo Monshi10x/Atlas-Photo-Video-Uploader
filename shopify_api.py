@@ -1,7 +1,8 @@
 """Shopify GraphQL integration. No mutations are retried automatically."""
 import hashlib, json, re, time
 from pathlib import Path
-import requests
+from lazy import lazy_module  # heavy libraries load on first use
+requests = lazy_module('requests')
 
 API_VERSION='2026-07'
 SEARCH='''query Search($q: String!) { products(first: 30, query: $q) { nodes { id title handle } } }'''
@@ -94,11 +95,48 @@ class Shopify:
         log(f'Verified {len(ids)} images on {title}. Existing photos retained after this batch.')
 
 
-def request_access_token(shop,client_id,client_secret):
+def request_access_token(shop,client_id,client_secret,details=False):
+    """Client-credentials token. With ``details=True`` returns (token, expires_in seconds)."""
     client=Shopify(shop,'placeholder')
     if not client_id.strip() or not client_secret.strip(): raise ValueError('Enter the app Client ID and Client Secret.')
     try:
         r=requests.post(f'https://{client.shop}/admin/oauth/access_token',data={'grant_type':'client_credentials','client_id':client_id.strip(),'client_secret':client_secret.strip()},timeout=45)
     except requests.RequestException: raise RuntimeError('Could not connect to Shopify token endpoint.') from None
     if not r.ok: raise RuntimeError(f'Token request failed (HTTP {r.status_code}). Install the app first; app and store must belong to the same Shopify organization.')
-    return r.json()['access_token']
+    data=r.json()
+    return (data['access_token'],int(data.get('expires_in') or 86399)) if details else data['access_token']
+
+
+# --- 24-hour token record --------------------------------------------------------
+# The record holds the shop, expiry and a short fingerprint of the token, never the
+# token itself, so the app knows after a restart whether the current token is a
+# still-valid 24-hour token obtained here.
+def token_fingerprint(token):
+    return hashlib.sha256(token.strip().encode()).hexdigest()[:16]
+
+
+def normalise_shop(shop):
+    return shop.strip().lower().removeprefix('https://').rstrip('/')
+
+
+def save_token_record(path,shop,token,expires_at):
+    path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
+    temp=path.with_suffix('.tmp')
+    temp.write_text(json.dumps({'shop':normalise_shop(shop),'token':token_fingerprint(token),'expires_at':float(expires_at)}),encoding='utf-8')
+    temp.replace(path)
+
+
+def read_token_record(path):
+    try:
+        data=json.loads(Path(path).read_text(encoding='utf-8'))
+        return data if isinstance(data,dict) else None
+    except (OSError,ValueError):
+        return None
+
+
+def token_valid(record,shop,token,now=None,margin=300):
+    """True when ``token`` is the recorded 24-hour token for ``shop`` with > ``margin`` s left."""
+    if not record or not token.strip():return False
+    now=time.time() if now is None else now
+    return (record.get('shop')==normalise_shop(shop) and record.get('token')==token_fingerprint(token)
+            and float(record.get('expires_at',0))-margin>now)

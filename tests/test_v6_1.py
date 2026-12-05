@@ -129,5 +129,51 @@ class ThemeTests(unittest.TestCase):
         self.assertGreater(im.getpixel((8 + 50, 3 + 100 + 4))[3], 0)            # drop shadow below
 
 
+
+class StartupTests(unittest.TestCase):
+    def test_ui_modules_import_without_heavy_libraries(self):
+        import subprocess
+        code = ("import sys, studio_v5; heavy=[m for m in ('numpy','cv2','scipy','requests','imageio_ffmpeg') if m in sys.modules];"
+                "print(','.join(heavy))")
+        root = Path(__file__).resolve().parents[1]
+        out = subprocess.run([sys.executable, '-c', code], cwd=root, capture_output=True, text=True, timeout=120)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.strip(), '', 'heavy libraries were imported at start-up')
+
+    def test_lazy_module_behaves_like_module(self):
+        from lazy import lazy_module, lazy_function
+        m = lazy_module('json')
+        self.assertEqual(m.dumps([1]), '[1]')
+        m.custom_attr = 5                      # writes reach the real module (mock.patch relies on this)
+        import json
+        self.assertEqual(json.custom_attr, 5)
+        del m.custom_attr
+        self.assertFalse(hasattr(json, 'custom_attr'))
+        self.assertEqual(lazy_function('math', 'sqrt')(9), 3)
+
+
+class TokenRecordTests(unittest.TestCase):
+    def test_token_validity(self):
+        from shopify_api import save_token_record, read_token_record, token_valid
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'token.json'
+            save_token_record(path, 'https://Atlas.myshopify.com/', 'shpat_abc', 10_000)
+            record = read_token_record(path)
+            self.assertNotIn('shpat_abc', path.read_text())               # never stores the token
+            self.assertTrue(token_valid(record, 'atlas.myshopify.com', 'shpat_abc', now=5_000))
+            self.assertFalse(token_valid(record, 'atlas.myshopify.com', 'shpat_abc', now=9_800))   # within 5 min of expiry
+            self.assertFalse(token_valid(record, 'atlas.myshopify.com', 'shpat_other', now=5_000))
+            self.assertFalse(token_valid(record, 'other.myshopify.com', 'shpat_abc', now=5_000))
+            self.assertFalse(token_valid(None, 'atlas.myshopify.com', 'shpat_abc', now=5_000))
+            self.assertIsNone(read_token_record(Path(tmp) / 'missing.json'))
+
+    def test_request_token_details(self):
+        import shopify_api
+        response = mock.Mock(ok=True); response.json.return_value = {'access_token': 'tok', 'expires_in': 86399}
+        with mock.patch('shopify_api.requests.post', return_value=response):
+            self.assertEqual(shopify_api.request_access_token('atlas.myshopify.com', 'id', 'secret'), 'tok')
+            self.assertEqual(shopify_api.request_access_token('atlas.myshopify.com', 'id', 'secret', details=True), ('tok', 86399))
+
+
 if __name__ == '__main__':
     unittest.main()

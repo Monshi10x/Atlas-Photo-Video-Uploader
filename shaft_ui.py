@@ -3,9 +3,10 @@ import json
 from dataclasses import replace,asdict
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
-import numpy as np
+from lazy import lazy_module  # heavy libraries load on first use
+np = lazy_module('numpy')
 from PIL import Image,ImageTk
-import imageio_ffmpeg as ffmpeg
+ffmpeg = lazy_module('imageio_ffmpeg')
 from shaft_tracking import shaft_pose
 from video_effects import Effects
 from jitter_ui import JitterControls

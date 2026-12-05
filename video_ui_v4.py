@@ -3,7 +3,8 @@ from dataclasses import asdict,replace
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox,colorchooser
-import numpy as np
+from lazy import lazy_module  # heavy libraries load on first use
+np = lazy_module('numpy')
 from PIL import Image,ImageTk
 from video_ui import VideoPanel as V3
 from video_effects import Effects,mask_frame,pose,process_clip,plan_transforms,apply_transform

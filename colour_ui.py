@@ -4,7 +4,8 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from PIL import Image,ImageTk,ImageDraw
-import numpy as np
+from lazy import lazy_module  # heavy libraries load on first use
+np = lazy_module('numpy')
 from colour import GROUPS,SPECS,DEFAULT,validate,apply_colour,read_preset,write_preset
 from core import smart_remove_background,solid_background,decontaminate_white_matte,subject_mask
 from core import load_proxy

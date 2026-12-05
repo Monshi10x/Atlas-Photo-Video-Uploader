@@ -7,6 +7,9 @@ edges, bevels, gradients and shadows. See WHATS_NEW_v6.1.md for remaining deviat
 """
 import tkinter as tk
 from tkinter import ttk, font as tkfont
+import hashlib
+import os
+from pathlib import Path
 from PIL import Image, ImageTk
 from theme_render import Recipe, Shadow, render, draw_mark, glint, rgba, mix
 
@@ -26,6 +29,11 @@ MUTED = '#b9b9b9'
 SOFT = '#8f8f8f'
 ERROR = '#ffb0a8'
 DISABLED = '#5c5c5c'
+# Green is reserved for a meaningful state: connecting to Shopify (see GUIDE.md, status colours).
+GREEN_EDGE = '#3fcf73'
+GREEN_TOP = '#6be79a'
+GREEN = '#1fa654'
+GREEN_PRESSED = '#16823f'
 
 # Old names still imported by other modules.
 BG = CANVAS
@@ -90,6 +98,8 @@ def _recipes():
     primary = lambda top, bottom, glow, **kw: Recipe(8, [(0, GOLD), (1, ('v', top, bottom))],
                                                    [Shadow(0, 0, 24, 0, rgba(GOLD, glow))], **kw)
     secondary = lambda fill, **kw: Recipe(8, [(0, GOLD), (1, fill)], **kw)
+    green = lambda top, bottom, glow, **kw: Recipe(8, [(0, GREEN_EDGE), (1, ('v', top, bottom))],
+                                                 [Shadow(0, 0, 24, 0, rgba('#22c55e', glow))], **kw)
     field = lambda edge, **kw: Recipe(8, [(0, edge), (1, field_ring), (2, ('v', field_top, field_bottom))], **kw)
     return {
         'card': Recipe(10, [(0, BORDER), (1, card_ring), (2, CARD)], [card_shadow]),
@@ -100,6 +110,12 @@ def _recipes():
         'primary_focus': primary('#ffc33d', GOLD, .16, rings=focus_ring),
         'primary_focus_hover': primary(_brighten('#ffc33d', 1.04), _brighten(GOLD, 1.04), .26, rings=focus_ring),
         'primary_disabled': primary('#ffc33d', GOLD, 0, opacity=.55),
+        'green': green(GREEN_TOP, GREEN, .18),
+        'green_hover': green(_brighten(GREEN_TOP, 1.04), _brighten(GREEN, 1.06), .28),
+        'green_pressed': green(GREEN, GREEN_PRESSED, .18),
+        'green_focus': green(GREEN_TOP, GREEN, .18, rings=[(4, 2, GREEN_EDGE)]),
+        'green_focus_hover': green(_brighten(GREEN_TOP, 1.04), _brighten(GREEN, 1.06), .28, rings=[(4, 2, GREEN_EDGE)]),
+        'green_disabled': green(GREEN_TOP, GREEN, 0, opacity=.55),
         'secondary': secondary(rgba('#000000', .36)),
         'secondary_hover': secondary(rgba('#f5b500', .10)),
         'secondary_pressed': secondary(rgba('#f5b500', .18)),
@@ -135,6 +151,9 @@ class _Images:
         self.recipes = _recipes()
         self.keep = []
         self.rendered = {}
+        base = os.environ.get('LOCALAPPDATA')
+        # Rendering ~45 surfaces takes ~0.15 s; cached PNGs load in a few ms.
+        self.cache_dir = Path(base) / 'AtlasPhotoStudio' / 'theme-cache' if base else None
 
     def px(self, v):
         return round(v * self.scale)
@@ -151,6 +170,14 @@ class _Images:
         blit, but blends any image with partial alpha in software over its whole
         area on every repaint, which made resizing take seconds.
         """
+        cached = self.cache_path(name, box, margins, mark, mark_colour, on)
+        if cached and cached.exists():
+            try:
+                photo = tk.PhotoImage(master=self.root, file=str(cached))   # Tk's native PNG loader
+                self.keep.append(photo)
+                return photo
+            except tk.TclError:
+                pass
         key = (name, tuple(box), tuple(margins), mark, mark_colour)
         im = self.rendered.get(key)
         if im is None:   # canvas and card variants share one render
@@ -159,10 +186,38 @@ class _Images:
                 draw_mark(im, mark, mark_colour, self.scale)
         base = Image.new('RGBA', im.size, rgba(on))
         base.alpha_composite(im)
-        return self.photo(base.convert('RGB'))
+        flat = base.convert('RGB')
+        if cached:
+            try:
+                cached.parent.mkdir(parents=True, exist_ok=True)
+                temp = cached.with_suffix('.tmp')
+                flat.save(temp, 'PNG', compress_level=1)
+                temp.replace(cached)
+            except OSError:
+                pass
+        return self.photo(flat)
+
+    def cache_path(self, name, box, margins, mark, mark_colour, on):
+        """PNG cache file for one flattened surface; the key covers everything that shapes it."""
+        if self.cache_dir is None:
+            return None
+        key = repr((self.recipes[name], tuple(box), tuple(margins), mark, mark_colour, on, round(self.scale, 3)))
+        return self.cache_dir / (hashlib.sha1((_RENDER_VERSION + key).encode()).hexdigest() + '.png')
 
     def solid(self, colour):
         return self.photo(Image.new('RGBA', (4, 4), rgba(colour)))
+
+
+def _render_version():
+    """Changes whenever the renderer's source changes, so stale cached PNGs are never used."""
+    try:
+        import theme_render
+        return hashlib.sha1(Path(theme_render.__file__).read_bytes()).hexdigest()[:12]
+    except OSError:
+        return 'dev'
+
+
+_RENDER_VERSION = _render_version()
 
 
 def _nine(images, margins, corner):
@@ -187,7 +242,7 @@ def _on(fill, children):
 
 # Parent colour under each surface style (see _on). Set once in apply_theme.
 _FILLS = {'Card.TFrame': CANVAS, 'Step.TLabelframe': CANVAS, 'TLabelframe': CARD,
-          'TButton': CARD, 'Canvas.TButton': CANVAS, 'Gold.TButton': CARD,
+          'TButton': CARD, 'Canvas.TButton': CANVAS, 'Gold.TButton': CARD, 'Green.TButton': CARD,
           'TEntry': CARD, 'TCombobox': CARD, 'TCheckbutton': CARD, 'TRadiobutton': CARD,
           'TNotebook.Tab': CANVAS, 'Card.TNotebook.Tab': CARD, 'Treeview': CARD, 'Horizontal.TScale': CARD}
 
@@ -284,7 +339,7 @@ def apply_theme(root):
     btn_box = (240, 30)
     btn_border = (px(4 + 10), px(4 + 14), px(4 + 10), px(4 + 15))
     btn_pad = tuple(px(m + 1) for m in btn_m)
-    for kind in ('primary', 'secondary'):
+    for kind in ('primary', 'secondary', 'green'):
         for fill, colour in (('canvas', CANVAS), ('card', CARD)):
             img = lambda suffix='': images.surface(kind + suffix, btn_box, btn_m, on=colour)
             _states(style, 'Atlas.%s.%s.button' % (kind, fill), images, img(),
@@ -296,6 +351,9 @@ def apply_theme(root):
     style.layout('TButton', _on('card', button_children('secondary', 'card')))
     style.layout('Canvas.TButton', _on('canvas', button_children('secondary', 'canvas')))
     style.layout('Gold.TButton', _on('card', button_children('primary', 'card')))
+    style.layout('Green.TButton', _on('card', button_children('green', 'card')))
+    style.configure('Green.TButton', foreground=CANVAS, font=body_font(10, 'bold'))
+    style.map('Green.TButton', foreground=[('disabled', '#0b3a1c'), ('active', CANVAS)])
     style.configure('TButton', foreground=TEXT, padding=(px(10), px(4)), anchor='center', font=body_font(10, 'bold'))
     style.map('TButton', foreground=[('disabled', SOFT)])
     style.configure('Gold.TButton', foreground=CANVAS, font=body_font(10, 'bold'))
