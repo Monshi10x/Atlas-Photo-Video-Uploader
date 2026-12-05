@@ -16,7 +16,7 @@ class LoopCandidate:
     error:float
 
 class VideoClip:
-    def __init__(self,path,progress=lambda text:None):
+    def __init__(self,path,progress=lambda text:None,fps=None):
         self.path=str(Path(path).resolve());stat=Path(self.path).stat();self.source_stamp=(stat.st_size,stat.st_mtime_ns);self.cache=tempfile.TemporaryDirectory(prefix='atlas-video-');self.closed=False
         self.features=[];self.count=0
         try:
@@ -25,7 +25,7 @@ class VideoClip:
             if not .5<=self.duration<=90:raise ValueError('Use a product clip between 0.5 and 90 seconds.')
             if not 1<=self.source_fps<=120:raise ValueError('Unsupported frame rate. Convert to a normal 24/25/30/60 fps clip first.')
             # All preview/analysis/export indices use this SAME constant-frame-rate grid.
-            self.fps=min(self.source_fps,60.0)
+            self.fps=min(self.source_fps,60.0) if fps is None else float(fps)  # a trimmed loop keeps its parent's grid
             if self.size[0]<2 or self.size[1]<2:raise ValueError('Invalid video dimensions.')
             ratio=min(1,256/max(self.size));self.proxy_size=(max(2,round(self.size[0]*ratio)),max(2,round(self.size[1]*ratio)))
             self.frame_bytes=self.proxy_size[0]*self.proxy_size[1]*3
@@ -99,6 +99,45 @@ class VideoClip:
         return result
     def close(self):
         if not self.closed:self.cache.cleanup();self.closed=True
+
+class TrimmedClip(VideoClip):
+    """Step 1 result: the chosen loop (start frame through the matching return frame).
+
+    Kept as a lossless intermediate so steadying and background removal only
+    process the loop's frames, never the whole recording. Frame 0 is the loop
+    start; the last frame is the matching return frame (excluded from exports).
+    """
+    def __init__(self,path,source,start,end,fps,cache,progress=lambda text:None):
+        try:super().__init__(path,progress,fps=fps)
+        except Exception:
+            cache.cleanup();raise
+        self.original_source=source;self.loop_start=int(start);self.loop_end=int(end);self.trim_cache=cache
+    def close(self):
+        super().close();self.trim_cache.cleanup()
+
+def trim_clip(clip,start,end,progress=lambda text:None):
+    """Cut frames ``start``..``end`` (inclusive, on the clip's frame grid) into a new clip."""
+    clip.validate_bounds(start,end);start,end=int(start),int(end);count=end-start+1
+    if count/clip.fps<.5:raise ValueError('The loop must be at least 0.5 seconds long.')
+    stat=Path(clip.path).stat()
+    if (stat.st_size,stat.st_mtime_ns)!=clip.source_stamp:raise ValueError('Source video changed after analysis. Open it again.')
+    cache=tempfile.TemporaryDirectory(prefix='atlas-loop-');path=Path(cache.name)/'loop.mp4'
+    flags={'creationflags':subprocess.CREATE_NO_WINDOW} if os.name=='nt' else {}
+    try:
+        progress(f'Cutting the loop: frames {start} → {end} ({count} frames)')
+        vf=f'fps={clip.fps:.8f},trim=start_frame={start}:end_frame={end+1},setpts=PTS-STARTPTS'
+        # Lossless H.264 (qp 0, 4:4:4): steps 2-3 see exactly the original pixels.
+        cmd=[ffmpeg.get_ffmpeg_exe(),'-hide_banner','-loglevel','error','-i',clip.path,'-vf',vf,'-frames:v',str(count),'-r',f'{clip.fps:.8f}',
+             '-an','-c:v','libx264','-qp','0','-preset','veryfast','-pix_fmt','yuv444p','-y',str(path)]
+        try:r=subprocess.run(cmd,capture_output=True,timeout=600,**flags)
+        except subprocess.TimeoutExpired:raise RuntimeError('Cutting the loop took over ten minutes.') from None
+        if r.returncode:raise RuntimeError('FFmpeg could not cut the loop: '+r.stderr.decode(errors='replace')[-1200:])
+    except Exception:
+        cache.cleanup();raise
+    loop=TrimmedClip(path,getattr(clip,'original_source',clip.path),start,end,clip.fps,cache,progress)
+    if loop.count!=count:
+        loop.close();raise RuntimeError(f'Loop cut verification failed: expected {count} frames, got {loop.count}.')
+    return loop
 
 def export_loop(clip,start,end,destination,crop=None,edge=1080,logo_path='',logo_width=18,logo_x=0,logo_y=0,opacity=100,crf=18):
     clip.validate_bounds(start,end);destination=Path(destination)

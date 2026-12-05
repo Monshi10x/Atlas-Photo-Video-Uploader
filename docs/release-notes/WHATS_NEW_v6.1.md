@@ -1,5 +1,18 @@
 # What's new in Photo & Video Studio 6.1
 
+## Video loop studio: four steps in order
+
+1. **Find the loop rotation.** Open the video, find loop points, compare the candidates and check the join, then click **Use this loop**. This cuts the loop out of the recording, from the start frame to the matching return frame, as a lossless temporary clip. Steps 2–4 work on that section only, so processing no longer runs over the whole recording. Step 1 locks while a loop is in use; **Change loop** goes back to the full recording.
+2. **Steady the tool.** One choice: *None*, *Stabilize*, *Smart Aim* or *Precision shaft lock*. Previously Stabilize and Smart Aim were separate checkboxes, and Stabilize was silently ignored when both were ticked; shaft lock replaced both anyway. **Settings…** opens the options for the chosen method. The second pass and pass comparison are available when shaft lock is chosen.
+3. **Remove the background (optional).** Tick to turn it on, then set the original background colour, a replacement colour or transparency, tolerance and feather. **Apply steps 2 & 3 to the loop** processes the loop with both steps in one pass. If both are off, the loop is used as cut.
+4. **Crop, brand and export.** Spatial crop, logo, output size, and Colour Studio (the grade is applied during export). The export contains the loop without its matching return frame.
+
+The settings dialogs for Stabilize/Smart Aim and Precision shaft lock now save settings only; processing always happens from **Apply steps 2 & 3 to the loop**.
+
+## Any number of photos
+
+Include as many photos as you like and Export selected exports them all. *Suggest 5* and *AI angles* still propose five views.
+
 ## Connect Shopify
 
 Step 01 (*Match the Shopify product*) shows a green **Connect Shopify** button whenever there's no valid 24-hour access token.

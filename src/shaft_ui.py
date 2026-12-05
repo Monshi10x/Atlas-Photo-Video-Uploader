@@ -16,17 +16,17 @@ from theme import GOLD,style_toplevel,style_canvas
 
 class ShaftDialog(tk.Toplevel):
     def __init__(self,panel):
-        super().__init__(panel);self.panel=panel;self.clip=panel.original or panel.clip
-        self.title('Advanced verticality • geometry masks • two-pass stabilization');self.geometry('1120x950');style_toplevel(self);self.transient(panel.app)
+        super().__init__(panel);self.panel=panel;self.clip=panel.original or panel.clip  # the cut loop (step 1)
+        self.title('Step 2 settings • Precision shaft lock');self.geometry('1120x950');style_toplevel(self);self.transient(panel.app)
         self.s=replace(panel.saved_effects);self.s.axis_lock=True
         self.s.strength=100;self.s.target_x=self.s.target_y=-1
         self.band=tuple(self.s.axis_roi);self.drag=None;self.index=tk.StringVar(value='0')
         self.v={k:tk.StringVar(value=str(getattr(self.s,k))) for k in ('axis_contrast','tracking_edge','strength','max_angle','max_shift','axis_reference','axis_mask_min_score')}
         self.strategy=tk.StringVar(value=STRATEGIES[self.s.axis_strategy]);self.quality=tk.StringVar(value=self.s.render_quality)
-        self.keep_background=tk.BooleanVar(value=not self.s.remove_background)
         foot=ttk.Frame(self,padding=12);foot.pack(side='bottom',fill='x')
         ttk.Button(foot,text='Import settings',command=self.load).pack(side='left');ttk.Button(foot,text='Export settings',command=self.save).pack(side='left',padx=8)
-        ttk.Button(foot,text='Apply shaft lock to all frames',style='Gold.TButton',command=self.apply).pack(side='right')
+        ttk.Button(foot,text='Save shaft lock settings',style='Gold.TButton',command=self.apply).pack(side='right')
+        ttk.Label(foot,text='Background removal is set in step 3. Apply steps 2 & 3 from the video tab.',style='Muted.TLabel').pack(side='right',padx=12)
         body=ttk.Frame(self,padding=14);body.pack(fill='both',expand=True)
         ttk.Label(body,text='01 / DRAW A BAND AROUND THE STRAIGHT SHANK',style='Section.TLabel').pack(anchor='w')
         ttk.Label(body,text='Drag a rectangle on the image. Include a long straight section, with clear background on both sides.\nExclude the flutes, tip, base, shadow and logo. The band must contain the shaft throughout the rotation.').pack(anchor='w',pady=7)
@@ -36,7 +36,6 @@ class ShaftDialog(tk.Toplevel):
         row=ttk.Frame(body);row.pack(fill='x',pady=5)
         ttk.Label(row,text='Inspect frame').pack(side='left');ttk.Spinbox(row,from_=0,to=self.clip.count-1,textvariable=self.index,width=7).pack(side='left',padx=6)
         ttk.Button(row,text='Show frame',command=self.show).pack(side='left')
-        ttk.Checkbutton(row,text='Keep original background (disable background removal)',variable=self.keep_background).pack(side='left',padx=16)
         tabs=ttk.Notebook(body,style='Card.TNotebook');tabs.pack(fill='x',pady=7)
         basic=ttk.Frame(tabs,padding=10);advanced=ttk.Frame(tabs,padding=10);second=ttk.Frame(tabs,padding=5)
         tabs.add(basic,text='02 / Axis lock');tabs.add(advanced,text='02 / Advanced strategy');tabs.add(second,text='03 / Second pass')
@@ -61,7 +60,7 @@ class ShaftDialog(tk.Toplevel):
     def settings(self):
         updates={k:int(v.get()) if k in ('tracking_edge','axis_reference') else float(v.get()) for k,v in self.v.items()}
         strategy=next(k for k,v in STRATEGIES.items() if v==self.strategy.get())
-        s=replace(self.s,**updates,**self.jitter.values(),axis_strategy=strategy,render_quality=self.quality.get(),axis_roi=tuple(self.band),axis_lock=True,smart_aim=False,stabilize=False,remove_background=not self.keep_background.get(),target_x=-1,target_y=-1)
+        s=replace(self.s,**updates,**self.jitter.values(),axis_strategy=strategy,render_quality=self.quality.get(),axis_roi=tuple(self.band),axis_lock=True,smart_aim=False,stabilize=False,target_x=-1,target_y=-1)
         s.validate();return s
 
     def recommended(self):
@@ -141,7 +140,7 @@ class ShaftDialog(tk.Toplevel):
             for k,v in self.v.items():v.set(str(getattr(s,k)))
             self.jitter.load(s)
             self.strategy.set(STRATEGIES[s.axis_strategy]);self.quality.set(s.render_quality)
-            self.keep_background.set(not s.remove_background);self.draw()
+            self.draw()
         except Exception as e:messagebox.showerror('Import settings',str(e),parent=self)
     def save(self):
         try:s=self.settings()
@@ -155,4 +154,6 @@ class ShaftDialog(tk.Toplevel):
     def apply(self):
         try:s=self.settings()
         except Exception as e:messagebox.showerror('Shaft settings',str(e),parent=self);return
-        self.panel.apply_effects(s);self.destroy()
+        keys=('axis_roi','axis_contrast','tracking_edge','strength','max_angle','max_shift','axis_reference','axis_mask_min_score','axis_strategy',
+              'render_quality','second_pass','second_strength','second_smoothing','second_max_shift','second_max_angle','second_mode','target_x','target_y')
+        self.panel.store_settings({k:getattr(s,k) for k in keys});self.destroy()

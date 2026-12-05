@@ -251,7 +251,7 @@ def process_primary(clip,s,progress=lambda text:None):
         report={'settings':asdict(s),'tracked_frames':sum(valid),'total_frames':count,'interpolated_frames':len(valid)-sum(valid),'size':[ow,oh]}
         if axis_report:
             axis_report['render_refined_frames']=refined_frames;report['shaft_lock']=axis_report
-        processed=ProcessedClip(path,s,clip.path,report);processed.processing_cache=cache
+        processed=ProcessedClip(path,s,getattr(clip,'original_source',clip.path),report);processed.processing_cache=cache
         if transparent:processed.alpha_proxy=str(alpha_proxy);processed.alpha_proxy_size=proxy_size
         if processed.count!=clip.count:processed.close();raise ValueError('Working frame grid changed during processing.')
         return processed

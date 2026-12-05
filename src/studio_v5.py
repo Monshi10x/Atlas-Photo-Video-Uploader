@@ -7,7 +7,7 @@ class App(V4):
   super().__init__();self.title('Atlas Tools | Photo & Video Studio 6.1')
   # Colour Studio lives in the app header so the photo workspace keeps its height for the list and preview.
   ttk.Button(self.header,text='Colour Studio • Photo & Video',style='Canvas.TButton',command=lambda:self.edit_colour('photo')).pack(side='right',padx=(0,24))
-  ttk.Button(self.video.toolbar,text='Colour Studio',style='Canvas.TButton',command=lambda:self.edit_colour('video')).pack(side='right',padx=5)
+  ttk.Button(self.video.colour_slot,text='Colour Studio…',command=lambda:self.edit_colour('video')).pack(side='left')
   self.vars['colour_json'].trace_add('write',lambda *a:self.schedule_preview())
   for key in ('background_mode','background_colour','background_apply_all','background_engine','background_threshold','background_grow','background_edge_softness','background_mainshot_trim'):self.vars[key].trace_add('write',lambda *a:self.schedule_preview())
   self.colour_editor=None

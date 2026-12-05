@@ -167,6 +167,66 @@ class SelectionTests(unittest.TestCase):
         info.assert_not_called()
         self.assertEqual(sum(p['use'] for p in photos), 8)
 
+
+class LoopCutTests(unittest.TestCase):
+    """Step 1 of the video studio cuts the loop before steps 2-3 process it."""
+    @classmethod
+    def setUpClass(cls):
+        import math
+        import imageio_ffmpeg as ff
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.source = Path(cls.tmp.name) / 'spin.mp4'
+        writer = ff.write_frames(str(cls.source), (160, 120), fps=30, codec='libx264', output_params=['-crf', '0'])
+        writer.send(None)
+        for i in range(90):
+            im = Image.new('RGB', (160, 120), 'white'); d = ImageDraw.Draw(im)
+            half = 20 * abs(math.cos(2 * math.pi * i / 30)) + 4
+            d.rectangle((80 - half, 20, 80 + half, 100), fill=(60, 60, 70))
+            writer.send(np.asarray(im).tobytes())
+        writer.close()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_cut_keeps_frames_and_grid(self):
+        from video_core import VideoClip, trim_clip
+        full = VideoClip(self.source)
+        loop = trim_clip(full, 12, 42)
+        try:
+            self.assertEqual(loop.count, 31)                       # start..matching return frame, inclusive
+            self.assertEqual(loop.fps, full.fps)
+            self.assertEqual((loop.loop_start, loop.loop_end), (12, 42))
+            self.assertEqual(Path(loop.original_source), Path(self.source).resolve())
+            for k in (0, 15, 30):
+                diff = np.abs(np.asarray(loop.frame(k), float) - np.asarray(full.frame(12 + k), float)).mean()
+                self.assertLess(diff, 4, f'loop frame {k} does not match source frame {12 + k}')
+        finally:
+            loop.close(); full.close()
+
+    def test_processing_a_cut_loop_keeps_source_name(self):
+        from video_core import VideoClip, trim_clip
+        from video_effects import Effects, process_clip
+        full = VideoClip(self.source); loop = trim_clip(full, 0, 30)
+        try:
+            out = process_clip(loop, Effects(stabilize=True, remove_background=True, edge=160))
+            try:
+                self.assertEqual(out.count, loop.count)
+                self.assertEqual(Path(out.original_source), Path(self.source).resolve())
+            finally:
+                out.close()
+        finally:
+            loop.close(); full.close()
+
+    def test_too_short_loop_is_rejected(self):
+        from video_core import VideoClip, trim_clip
+        full = VideoClip(self.source)
+        try:
+            with self.assertRaises(ValueError):
+                trim_clip(full, 0, 5)                               # 6 frames = 0.2 s
+        finally:
+            full.close()
+
 class TokenRecordTests(unittest.TestCase):
     def test_token_validity(self):
         from shopify_api import save_token_record, read_token_record, token_valid

@@ -8,41 +8,104 @@ from core import load_proxy
 from theme import GOLD,style_canvas,card_padding
 
 class VideoPanel(ttk.Frame):
+    """Video loop studio, laid out as four steps in order:
+    1 find and cut the loop, 2 steady the tool, 3 remove the background (optional), 4 export.
+    Steps 2 and 3 are filled in by video_ui_v4.VideoPanel.build_steps."""
     def __init__(self,parent,app):
         super().__init__(parent,padding=12,style='Canvas.TFrame');self.app=app;self.clip=None;self.candidates=[];self.playing=False;self.play_id=None;self.images=[]
+        self.full=None;self.original=None;self.processed=None;self.loop_source=None  # full recording, cut loop, processed loop
         self.path=tk.StringVar();self.target=tk.StringVar(value='7');self.tolerance=tk.StringVar(value='1.5');self.start=tk.StringVar(value='0');self.end=tk.StringVar(value='210');self.fixed_start=tk.BooleanVar(value=False)
         self.logo_on=tk.BooleanVar(value=True);self.logo_x=tk.StringVar(value='24');self.logo_y=tk.StringVar(value='24');self.logo_width=tk.StringVar(value='18');self.opacity=tk.StringVar(value='100');self.edge=tk.StringVar(value='1080')
         self.crop={k:tk.StringVar(value='0') for k in ('X','Y','Width','Height')};self.info=tk.StringVar(value='Open a rotating product video. Analysis and export run locally.')
-        top=self.group(self,'01 / OPEN VIDEO & FIND A ROTATION');top.pack(fill='x',pady=(0,8))
-        row=ttk.Frame(top);row.pack(fill='x');ttk.Entry(row,textvariable=self.path,state='readonly').pack(side='left',fill='x',expand=True);ttk.Button(row,text='Open video',command=self.open).pack(side='left',padx=8)
-        row=ttk.Frame(top);row.pack(fill='x',pady=7)
-        for label,var in [('Target seconds',self.target),('Search ± seconds',self.tolerance)]:ttk.Label(row,text=label).pack(side='left',padx=(0,5));ttk.Entry(row,textvariable=var,width=6).pack(side='left',padx=(0,12))
-        ttk.Checkbutton(row,text='Keep current start frame',variable=self.fixed_start).pack(side='left');ttk.Button(row,text='Find best loop points',style='Gold.TButton',command=self.find).pack(side='right')
-        ttk.Label(top,textvariable=self.info,style='Muted.TLabel',wraplength=1250).pack(anchor='w')
-        body=ttk.Panedwindow(self,orient='horizontal');body.pack(fill='both',expand=True)
-        left=self.group(body,'02 / COMPARE CANDIDATES');right=self.group(body,'03 / CHECK THE JOIN');body.add(left,weight=1);body.add(right,weight=3)
-        self.results=ttk.Treeview(left,columns=('duration','frames','error'),show='headings',height=7,selectmode='browse')
+        self.step1_controls=[]
+        # STEP 4 is packed first (at the bottom) so steps 1-3 keep their order above it.
+        out=self.group(self,'STEP 4 / CROP, BRAND & EXPORT');out.pack(side='bottom',fill='x',pady=(8,0))
+        middle=ttk.Frame(self,style='Canvas.TFrame');middle.pack(side='bottom',fill='x',pady=(8,0))
+        middle.columnconfigure(0,weight=1,uniform='steps');middle.columnconfigure(1,weight=1,uniform='steps')
+        self.step2=self.group(middle,'STEP 2 / STEADY THE TOOL');self.step2.grid(row=0,column=0,sticky='nsew',padx=(0,8))
+        self.step3=self.group(middle,'STEP 3 / REMOVE THE BACKGROUND (OPTIONAL)');self.step3.grid(row=0,column=1,sticky='nsew')
+        # STEP 1: find the rotation and cut the loop (a crop in time).
+        top=self.group(self,'STEP 1 / FIND THE LOOP ROTATION');top.pack(fill='both',expand=True)
+        row=ttk.Frame(top);row.pack(fill='x');ttk.Entry(row,textvariable=self.path,state='readonly').pack(side='left',fill='x',expand=True)
+        b=ttk.Button(row,text='Open video',command=self.open);b.pack(side='left',padx=8);self.step1_controls.append(b)
+        row=ttk.Frame(top);row.pack(fill='x',pady=6)
+        for label,var in [('Target seconds',self.target),('Search ± seconds',self.tolerance)]:
+            ttk.Label(row,text=label).pack(side='left',padx=(0,5));e=ttk.Entry(row,textvariable=var,width=6);e.pack(side='left',padx=(0,12));self.step1_controls.append(e)
+        c=ttk.Checkbutton(row,text='Keep current start frame',variable=self.fixed_start);c.pack(side='left');self.step1_controls.append(c)
+        b=ttk.Button(row,text='Find best loop points',command=self.find);b.pack(side='left',padx=12);self.step1_controls.append(b)
+        ttk.Label(row,textvariable=self.info,style='Muted.TLabel').pack(side='left',padx=8)
+        split=ttk.Frame(top);split.pack(fill='both',expand=True,pady=(2,0));split.columnconfigure(0,weight=1);split.columnconfigure(1,weight=3);split.rowconfigure(0,weight=1)
+        left=ttk.Frame(split);left.grid(row=0,column=0,sticky='nsew',padx=(0,12));right=ttk.Frame(split);right.grid(row=0,column=1,sticky='nsew')
+        ttk.Label(left,text='Candidates',style='Gold.TLabel').pack(anchor='w')
+        self.results=ttk.Treeview(left,columns=('duration','frames','error'),show='headings',height=6,selectmode='browse')
         for key,label,width in [('duration','Seconds',70),('frames','Start → return',130),('error','Error ↓',75)]:self.results.heading(key,text=label);self.results.column(key,width=width)
-        self.results.pack(fill='both',expand=True);self.results.bind('<<TreeviewSelect>>',self.choose)
-        ttk.Label(left,text='Lower error = closer visual/motion match.\nSymmetrical tools can give ambiguous matches.\nReview the seam before export.',style='Muted.TLabel').pack(anchor='w',pady=10)
+        self.results.pack(fill='both',expand=True,pady=(4,0));self.results.bind('<<TreeviewSelect>>',self.choose)
+        ttk.Label(left,text='Lower error = closer visual/motion match. Symmetrical tools can give ambiguous matches.',style='Muted.TLabel',wraplength=300).pack(anchor='w',pady=6)
         row=ttk.Frame(right);row.pack(fill='x')
+        ttk.Label(row,text='Check the join',style='Gold.TLabel').pack(side='left',padx=(0,14))
         for label,var in [('Start frame',self.start),('Matching return frame',self.end)]:
-            ttk.Label(row,text=label).pack(side='left',padx=(0,4));ttk.Entry(row,textvariable=var,width=7).pack(side='left')
-            for text,delta in [('−1',-1),('+1',1)]:ttk.Button(row,text=text,width=3,command=lambda v=var,d=delta:self.nudge(v,d)).pack(side='left',padx=2)
-        self.canvas=style_canvas(tk.Canvas(right,height=270));self.canvas.pack(fill='both',expand=True,pady=8);self.canvas.bind('<Configure>',lambda e:self.show_compare())
+            ttk.Label(row,text=label).pack(side='left',padx=(0,4));e=ttk.Entry(row,textvariable=var,width=7);e.pack(side='left');self.step1_controls.append(e)
+            for text,delta in [('−1',-1),('+1',1)]:
+                b=ttk.Button(row,text=text,width=3,command=lambda v=var,d=delta:self.nudge(v,d));b.pack(side='left',padx=2);self.step1_controls.append(b)
+            ttk.Frame(row,width=10).pack(side='left')
+        self.canvas=style_canvas(tk.Canvas(right,height=230));self.canvas.pack(fill='both',expand=True,pady=6);self.canvas.bind('<Configure>',lambda e:self.show_compare())
         self.detail=ttk.Label(right,text='Start • matching return (excluded) • amplified difference',style='Muted.TLabel');self.detail.pack(anchor='w')
-        row=ttk.Frame(right);row.pack(fill='x',pady=7)
+        row=ttk.Frame(right);row.pack(fill='x',pady=(6,0))
         for text,cmd in [('Play across join',lambda:self.play(True)),('Play whole loop',lambda:self.play(False)),('Stop / compare',self.stop)]:ttk.Button(row,text=text,command=cmd).pack(side='left',padx=(0,8))
-        out=self.group(self,'04 / CROP, BRAND & EXPORT MP4');out.pack(side='bottom',fill='x',pady=(8,0),before=body)
+        row=ttk.Frame(top);row.pack(fill='x',pady=(8,0))
+        self.use_loop_button=ttk.Button(row,text='Use this loop',style='Gold.TButton',command=self.use_loop);self.use_loop_button.pack(side='left')
+        self.change_loop_button=ttk.Button(row,text='Change loop',command=self.change_loop,state='disabled');self.change_loop_button.pack(side='left',padx=8)
+        self.loop_status=ttk.Label(row,text='No loop chosen yet. Find and check a loop, then click Use this loop. Steps 2–4 then work on that section only.',style='Muted.TLabel');self.loop_status.pack(side='left',padx=8)
+        # STEP 4 contents
         row=ttk.Frame(out);row.pack(fill='x',pady=4);ttk.Label(row,text='Spatial crop (source px)').pack(side='left',padx=(0,10))
         for key,var in self.crop.items():ttk.Label(row,text=key).pack(side='left',padx=(0,4));ttk.Entry(row,textvariable=var,width=6).pack(side='left',padx=(0,10))
         ttk.Label(row,text='Output edge px').pack(side='left',padx=(10,4));ttk.Entry(row,textvariable=self.edge,width=6).pack(side='left')
         ttk.Button(row,text='Reset full frame',command=self.reset_crop).pack(side='left',padx=10)
         row=ttk.Frame(out);row.pack(fill='x',pady=4);ttk.Checkbutton(row,text='Add default Atlas logo',variable=self.logo_on,command=self.show_compare).pack(side='left')
         for label,var in [('X px',self.logo_x),('Y px',self.logo_y),('Width %',self.logo_width),('Opacity %',self.opacity)]:ttk.Label(row,text=label).pack(side='left',padx=(10,4));ttk.Entry(row,textvariable=var,width=6).pack(side='left')
-        ttk.Label(out,text='Uses the logo file set in Photo workspace. Logo X/Y are OUTPUT pixels; crop fields are SOURCE pixels. MP4 export is silent H.264.',style='Muted.TLabel').pack(anchor='w',pady=4)
-        row=ttk.Frame(out);row.pack(fill='x',pady=5);ttk.Button(row,text='Export looping MP4',style='Gold.TButton',command=self.export).pack(side='left');ttk.Label(row,text='The matching return frame is excluded to prevent a repeated-frame pause.',foreground=GOLD).pack(side='left',padx=15)
+        ttk.Label(out,text='Uses the logo file set in Photo workspace. Logo X/Y are OUTPUT pixels; crop fields are SOURCE pixels. The Colour Studio grade is applied during export.',style='Muted.TLabel').pack(anchor='w',pady=4)
+        row=ttk.Frame(out);row.pack(fill='x',pady=5);ttk.Button(row,text='Export looping video',style='Gold.TButton',command=self.export).pack(side='left')
+        self.colour_slot=ttk.Frame(row);self.colour_slot.pack(side='left',padx=8)   # Colour Studio button (studio_v5)
+        ttk.Label(row,text='The matching return frame is excluded to prevent a repeated-frame pause.',style='Muted.TLabel').pack(side='left',padx=8)
+        self.build_steps(self.step2,self.step3)
         for var in (self.start,self.end,*self.crop.values(),self.logo_x,self.logo_y,self.logo_width,self.opacity,self.edge):var.trace_add('write',lambda *a:self.schedule_compare())
+    def build_steps(self,step2,step3):
+        """Filled in by video_ui_v4.VideoPanel (steadying choice and background removal)."""
+    def set_loop_state(self,active):
+        """Lock step 1 while a cut loop is in use; Change loop unlocks it."""
+        for w in self.step1_controls:w.configure(state='disabled' if active else 'normal')
+        self.results.configure(selectmode='none' if active else 'browse')
+        self.use_loop_button.configure(state='disabled' if active else 'normal');self.change_loop_button.configure(state='normal' if active else 'disabled')
+        if active and self.loop_source:
+            a,b=self.loop_source;fps=self.full.fps
+            self.loop_status.configure(text=f'Loop in use: source frames {a} → {b} ({b-a} frames, {(b-a)/fps:.2f} s). Steps 2–4 work on this section only.',style='Gold.TLabel')
+        else:self.loop_status.configure(text='No loop chosen yet. Find and check a loop, then click Use this loop. Steps 2–4 then work on that section only.',style='Muted.TLabel')
+    def use_loop(self):
+        """Step 1 result: cut the checked loop out of the recording (a crop in time)."""
+        if self.app.busy or self.full is None:
+            if self.full is None:messagebox.showinfo('Use this loop','Open a video and find a loop first.')
+            return
+        try:a,b=self.bounds()
+        except ValueError as e:messagebox.showerror('Loop bounds',str(e));return
+        self.stop();full=self.full
+        def done(loop):
+            self.original=loop;self.clip=loop;self.loop_source=(a,b);self.start.set('0');self.end.set(str(loop.count-1))
+            self.set_loop_state(True);self.loop_changed();self.show_compare()
+            self.app.status.set('Loop cut. Choose how to steady the tool (step 2) and whether to remove the background (step 3), then apply.')
+        from video_core import trim_clip
+        self.app.run_job('Cutting the chosen loop…',lambda:trim_clip(full,a,b,lambda m:self.app.events.put(('log',m))),done)
+    def change_loop(self):
+        if self.app.busy or self.original is None:return
+        if self.processed and not messagebox.askyesno('Change loop','Discard the processed loop and choose a different one?'):return
+        self.stop()
+        for old in {self.processed,self.original}:
+            if old:old.close()
+        self.processed=None;self.original=None;self.clip=self.full
+        a,b=self.loop_source or (0,1);self.start.set(str(a));self.end.set(str(b))
+        self.set_loop_state(False);self.loop_changed();self.show_compare()
+        self.app.status.set('Back on the full recording. Find or adjust the loop, then click Use this loop.')
+    def loop_changed(self):
+        """Hook: refresh step 2-3 status when the loop is cut or discarded."""
     def group(self,parent,title):return ttk.LabelFrame(parent,text=title,padding=card_padding(10,6),style='Step.TLabelframe')
     def open(self):
         if self.app.busy:return
@@ -56,7 +119,7 @@ class VideoPanel(ttk.Frame):
             self.show_compare();self.app.status.set('Video ready. Find candidates, then review the join.')
         self.app.run_job('Decoding low-resolution video proxies…',lambda:VideoClip(path,lambda m:self.app.events.put(('log',m))),done)
     def find(self):
-        if not self.clip or self.app.busy:return
+        if not self.clip or self.app.busy or self.original is not None:return  # step 1 is locked while a loop is in use
         self.stop()
         try:target=float(self.target.get());tol=float(self.tolerance.get());hint=int(self.start.get()) if self.fixed_start.get() else None
         except ValueError:messagebox.showerror('Loop search','Enter valid numbers.');return
