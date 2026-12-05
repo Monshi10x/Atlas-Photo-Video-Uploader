@@ -293,7 +293,8 @@ class App(tk.Tk):
     def export_without_logo(self):self.export(False)
     def export_all_with_logo(self):self.export(True,True)
     def export_all_without_logo(self):self.export(False,True)
-    def export(self,include_logo=True,all_images=False):
+    def export(self,include_logo=True,all_images=False,then=None):
+        """Export a batch; ``then`` runs after a successful export (used by Approve & upload)."""
         if self.busy:return
         try:
             settings=self.get_settings(); photos=self.photos if all_images else [p for p in self.photos if p['use']];rows=[(p['path'],p['view']) for p in photos]
@@ -303,6 +304,7 @@ class App(tk.Tk):
         except Exception as e:messagebox.showerror('Export',str(e)); return
         def done(images):
             self.exports=images; self.export_signature=signature; self.export_includes_logo=include_logo;self.export_all_images=all_images;self.status.set(f'Exported {len(images)} photos without a logo. Ready for upload.' if not include_logo else f'Exported {len(images)} photos with logo. Ready for upload.')
+            if then:self.after_idle(then)
         self.run_job('Exporting all photos' if all_images else 'Exporting selected photos',lambda:export_batch(rows,product,settings,include_logo),done)
     def generate_token(self):
         shop=self.vars['shop'].get(); cid=self.client_id.get(); secret=self.client_secret.get()
@@ -332,15 +334,28 @@ class App(tk.Tk):
         if not selected:return
         self.product={**self.products[selected[0]],'shop':self.client().shop}; self.name.set(self.product['title'])
         self.product_label.configure(text='Upload target: '+self.product['title']+'  |  '+self.product['handle']); self.status.set('Product selected. Return to Photo workspace.')
+    UPLOAD_SCOPES=('Selected images only','All images')
+    def upload_all_images(self):
+        """Scope chosen in the Approve & upload dropdown (defaults to selected images)."""
+        scope=getattr(self,'upload_scope',None)
+        return scope is not None and scope.get()==self.UPLOAD_SCOPES[1]
     def upload(self):
         if self.busy:return
+        all_images=self.upload_all_images();scope='all images' if all_images else 'the selected images'
         try:
             client=self.client()
-            if not self.product or self.product['shop']!=client.shop:raise ValueError('Search and select a Shopify product in Connections first.')
-            if not self.exports or self.batch_signature(getattr(self,'export_includes_logo',True),getattr(self,'export_all_images',False))!=self.export_signature:raise ValueError('Export this batch again: settings, photos or names changed.')
-            pid=self.product['id']; images=list(self.exports)
+            if not self.product or self.product['shop']!=client.shop:raise ValueError('Search and select a Shopify product in step 01 first.')
+            include_logo=getattr(self,'export_includes_logo',True)
+            current=bool(self.exports) and getattr(self,'export_all_images',False)==all_images and self.batch_signature(include_logo,all_images)==self.export_signature
         except Exception as e:messagebox.showerror('Upload',str(e));return
-        if not messagebox.askyesno('Approve upload',f'Upload {len(images)} images to:\n{self.product["title"]}\n{client.shop}\n\nThe first selected image becomes the main image.\nExisting photos stay after this new batch. Continue?'):return
+        if not current:
+            # No up-to-date export of this scope: offer to export it now, then carry on with the upload.
+            logo='with' if include_logo else 'without'
+            if messagebox.askyesno('Approve & upload',f'There is no up-to-date export of {scope}.\n\nExport {scope} {logo} the logo now, then upload?'):
+                self.export(include_logo,all_images,then=self.upload)
+            return
+        pid=self.product['id']; images=list(self.exports)
+        if not messagebox.askyesno('Approve upload',f'Upload {len(images)} images ({scope}) to:\n{self.product["title"]}\n{client.shop}\n\nThe first image becomes the main image.\nExisting photos stay after this new batch. Continue?'):return
         self.run_job('Uploading to Shopify…',lambda:client.upload(pid,images,DATA/'uploads.json',lambda m:self.events.put(('log',m))),lambda _:self.status.set('Upload complete. Image processing, alt text and order verified.'))
     def open_output(self):
         folder=Path(self.exports[0]['file']).parent if self.exports else Path(self.vars['output_dir'].get())

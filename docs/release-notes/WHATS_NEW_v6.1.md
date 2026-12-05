@@ -13,6 +13,14 @@ The settings dialogs for Stabilize/Smart Aim and Precision shaft lock now save s
 
 Include as many photos as you like and Export selected exports them all. *Suggest 5* and *AI angles* still propose five views.
 
+## Approve & upload: choose which images
+
+A dropdown next to **Approve & upload** (step 06) chooses what's uploaded: **Selected images only** (the default) or **All images**.
+
+- If the last export matches that choice and nothing has changed since, those exported files are uploaded.
+- If there's no up-to-date export of that choice, the app offers to export it now and then carries on with the upload. It keeps the logo choice of your last export (with logo if you haven't exported yet).
+- The confirmation names the scope, the image count, the product and the store before anything is published.
+
 ## Connect Shopify
 
 Step 01 (*Match the Shopify product*) shows a green **Connect Shopify** button whenever there's no valid 24-hour access token.

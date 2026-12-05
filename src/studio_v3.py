@@ -79,7 +79,13 @@ class App(V2):
         ttk.Label(row,text='Preview px').pack(side='left');ttk.Combobox(row,textvariable=self.vars['preview_edge'],values=['360','540','720','1080'],state='readonly',width=6).pack(side='left',padx=5)
         row=self.row_entry(out,'Export folder',self.vars['output_dir']);ttk.Button(row,text='Browse',command=self.browse_output).pack(side='right',padx=5)
         row=ttk.Frame(out);row.pack(fill='x',pady=4)
-        for label,cmd,style in [('Export selected',self.export,'Gold.TButton'),('Export selected without logo',self.export_without_logo,'TButton'),('Export all with logo',self.export_all_with_logo,'TButton'),('Export all without logo',self.export_all_without_logo,'TButton'),('Approve & upload',self.upload,'TButton'),('Open exports',self.open_output,'TButton'),('Save defaults',self.save,'TButton'),('Clear batch',self.clear,'TButton')]:ttk.Button(row,text=label,command=cmd,style=style).pack(side='left',padx=(0,8))
+        for label,cmd,style in [('Export selected',self.export,'Gold.TButton'),('Export selected without logo',self.export_without_logo,'TButton'),('Export all with logo',self.export_all_with_logo,'TButton'),('Export all without logo',self.export_all_without_logo,'TButton'),('Approve & upload',self.upload,'Upload'),('Open exports',self.open_output,'TButton'),('Save defaults',self.save,'TButton'),('Clear batch',self.clear,'TButton')]:
+            if style=='Upload':
+                # Approve & upload with its scope dropdown: selected images only, or all images.
+                ttk.Button(row,text=label,command=cmd).pack(side='left')
+                self.upload_scope=tk.StringVar(value=self.UPLOAD_SCOPES[0])
+                ttk.Combobox(row,textvariable=self.upload_scope,values=self.UPLOAD_SCOPES,state='readonly',width=19).pack(side='left',padx=(4,8))
+            else:ttk.Button(row,text=label,command=cmd,style=style).pack(side='left',padx=(0,8))
         visual={'logo_path','logo_x','logo_y','logo_width','logo_opacity','longest_edge','white_threshold','white_feather','preview_edge','main_logo','crop_boxes'}
         for key,var in self.vars.items():var.trace_add('write',lambda *a,k=key:self.schedule_preview() if k in visual else self.update_names())
         self.name.trace_add('write',lambda *a:self.update_names());self.square.trace_add('write',lambda *a:self.schedule_preview())

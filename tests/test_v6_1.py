@@ -227,6 +227,48 @@ class LoopCutTests(unittest.TestCase):
         finally:
             full.close()
 
+
+class UploadScopeTests(unittest.TestCase):
+    """Approve & upload uploads the scope chosen in its dropdown."""
+    def make_app(self, scope, export_all, signature_matches=True):
+        from types import SimpleNamespace
+        import legacy_ui
+        client = SimpleNamespace(shop='atlas.myshopify.com', upload=mock.Mock())
+        app = SimpleNamespace(busy=False, UPLOAD_SCOPES=legacy_ui.App.UPLOAD_SCOPES,
+                              upload_scope=SimpleNamespace(get=lambda: scope),
+                              product={'id': 'gid://shopify/Product/1', 'title': 'Bit', 'shop': 'atlas.myshopify.com'},
+                              client=lambda: client, exports=[{'file': 'a.png'}], export_all_images=export_all,
+                              export_includes_logo=True, export_signature='sig', events=mock.Mock(),
+                              batch_signature=lambda logo, all_images: 'sig' if signature_matches else 'other',
+                              export=mock.Mock(), run_job=mock.Mock(), status=mock.Mock())
+        app.upload_all_images = lambda: legacy_ui.App.upload_all_images(app)
+        app.upload = lambda: legacy_ui.App.upload(app)
+        return app, legacy_ui
+
+    def test_all_images_after_selected_export_offers_export_then_upload(self):
+        app, legacy_ui = self.make_app('All images', export_all=False)
+        with mock.patch.object(legacy_ui.messagebox, 'askyesno', return_value=True) as ask:
+            legacy_ui.App.upload(app)
+        self.assertIn('all images', ask.call_args[0][1])
+        args, kwargs = app.export.call_args
+        self.assertEqual(args, (True, True))          # keep the logo choice, export ALL images
+        self.assertIsNotNone(kwargs['then'])           # ...then continue the upload
+        app.run_job.assert_not_called()
+
+    def test_selected_scope_with_current_export_uploads(self):
+        app, legacy_ui = self.make_app('Selected images only', export_all=False)
+        with mock.patch.object(legacy_ui.messagebox, 'askyesno', return_value=True) as ask:
+            legacy_ui.App.upload(app)
+        self.assertIn('the selected images', ask.call_args[0][1])
+        app.export.assert_not_called()
+        self.assertEqual(app.run_job.call_args[0][0], 'Uploading to Shopify…')
+
+    def test_stale_export_is_never_uploaded(self):
+        app, legacy_ui = self.make_app('Selected images only', export_all=False, signature_matches=False)
+        with mock.patch.object(legacy_ui.messagebox, 'askyesno', return_value=False):
+            legacy_ui.App.upload(app)
+        app.run_job.assert_not_called(); app.export.assert_not_called()
+
 class TokenRecordTests(unittest.TestCase):
     def test_token_validity(self):
         from shopify_api import save_token_record, read_token_record, token_valid
