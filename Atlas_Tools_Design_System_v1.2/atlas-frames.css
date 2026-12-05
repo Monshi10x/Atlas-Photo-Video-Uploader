@@ -1,0 +1,53 @@
+/* Atlas Tools frame library v1.2 — source-derived from live Style 2 - v1.
+   Load after atlas.css. Values are section-specific, not generic approximations. */
+.atlas {
+  --atlas-edge-warm:#3a3324; --atlas-edge-neutral:#333333;
+  --atlas-edge-gold:rgba(245,169,0,.32);
+  --atlas-shadow-card:0 18px 34px rgba(0,0,0,.36),inset 0 0 0 1px rgba(255,255,255,.035);
+  --atlas-shadow-card-hover:0 22px 42px rgba(0,0,0,.48),0 0 34px rgba(245,169,0,.28),inset 0 0 0 1px rgba(245,169,0,.22);
+  --atlas-shadow-story:0 24px 55px rgba(0,0,0,.42),inset 0 0 0 1px rgba(255,255,255,.035);
+  --atlas-shadow-contact:0 30px 70px rgba(0,0,0,.46),inset 0 0 0 1px rgba(255,255,255,.026),inset 0 0 70px rgba(245,169,0,.035);
+  --atlas-glint:linear-gradient(90deg,transparent,#f5a900,#fff2b8,#f5a900,transparent);
+}
+/* Secondary best-seller surface is opt-in; primary cards follow Shop by Type. */
+.atlas .card-gradient {isolation:isolate;box-shadow:var(--atlas-shadow-card);background:radial-gradient(circle at 50% 22%,rgba(255,255,255,.12),transparent 36%),linear-gradient(180deg,rgba(255,255,255,.052),rgba(255,255,255,.012)),#111111;}
+.atlas .card,.atlas .card-type,.atlas .panel {isolation:isolate;background:#111111;border:1px solid #333333;border-radius:10px;box-shadow:var(--atlas-shadow-card);}
+.atlas .card.card-gradient {background:radial-gradient(circle at 50% 22%,rgba(255,255,255,.12),transparent 36%),linear-gradient(180deg,rgba(255,255,255,.052),rgba(255,255,255,.012)),#111111;border-color:#3a3324;}
+.atlas .card.interactive::before {content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:linear-gradient(120deg,transparent 0%,rgba(245,169,0,.08) 50%,transparent 100%);opacity:0;transition:opacity 220ms ease;}
+.atlas .card.interactive:hover,.atlas .card.interactive:focus-within {transform:translateY(-5px);border-color:#f5a900;box-shadow:var(--atlas-shadow-card-hover);z-index:2;}
+.atlas .card.interactive:hover::before,.atlas .card.interactive:focus-within::before {opacity:1;}
+/* Reviews / advantages: more restrained, subtly bevelled steel surface. */
+.atlas .card-review,.atlas .card-advantage {background:radial-gradient(circle at 50% 0%,rgba(255,255,255,.08),transparent 36%),linear-gradient(180deg,rgba(255,255,255,.048),rgba(255,255,255,.01)),linear-gradient(180deg,#111111,#070707);box-shadow:0 18px 34px rgba(0,0,0,.34),inset 0 0 0 1px rgba(255,255,255,.03);transition:border-color 220ms ease,box-shadow 220ms ease,transform 220ms ease;}
+.atlas .card-review:hover {transform:none;border-color:rgba(245,169,0,.62);box-shadow:0 18px 34px rgba(0,0,0,.38),inset 0 0 0 1px rgba(245,169,0,.14);}
+.atlas .card-advantage:hover {transform:translateY(-4px);border-color:rgba(245,169,0,.68);box-shadow:0 22px 42px rgba(0,0,0,.44),inset 0 0 0 1px rgba(245,169,0,.15);}
+/* Best sellers enclosing frame. */
+.atlas .frame-best {position:relative;min-width:0;isolation:isolate;padding:36px;border:1px solid rgba(245,169,0,.32);border-radius:14px;background:linear-gradient(135deg,rgba(255,255,255,.045),transparent 32%),linear-gradient(180deg,rgba(255,255,255,.032),rgba(255,255,255,.008)),rgba(10,10,10,.42);box-shadow:0 18px 48px rgba(0,0,0,.32),inset 0 0 0 1px rgba(255,255,255,.025);overflow:visible;}
+.atlas .frame-best::before,.atlas .frame-best::after {content:"";position:absolute;pointer-events:none;height:1px;width:min(260px,45%);background:linear-gradient(90deg,transparent,#f5a900,transparent);box-shadow:0 0 16px rgba(245,169,0,.75);z-index:2;}
+.atlas .frame-best::before {top:-1px;left:0;}.atlas .frame-best::after {bottom:-1px;right:min(96px,12%);}
+/* Secondary, opt-in About Story feature frame. */
+.atlas .frame-story {position:relative;isolation:isolate;overflow:hidden;border:1px solid #3a3324;border-radius:12px;background:radial-gradient(circle at 30% 10%,rgba(255,255,255,.08),transparent 34%),linear-gradient(180deg,rgba(255,255,255,.052),rgba(255,255,255,.014)),#0d0d0d;box-shadow:var(--atlas-shadow-story);}
+.atlas .frame-story::before,.atlas .frame-story::after {content:"";position:absolute;z-index:3;width:180px;height:1px;background:var(--atlas-glint);pointer-events:none;opacity:.72;filter:drop-shadow(0 0 8px rgba(245,169,0,.5));}
+.atlas .frame-story::before {top:0;left:9%;}.atlas .frame-story::after {right:-38px;bottom:64px;transform:rotate(-45deg);}
+.atlas .frame-story {padding:22px;}
+/* Contact shell: four corner highlights, 3 independent glints, radial metallic light. */
+.atlas .frame-contact {position:relative;isolation:isolate;overflow:hidden;padding:28px;border:1px solid #f5a90055;border-radius:14px;background:radial-gradient(circle at 100% 78%,rgba(245,169,0,.12),transparent 28%),radial-gradient(circle at 8% 18%,rgba(255,255,255,.07),transparent 22%),linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.01)),linear-gradient(180deg,#111111,#070707);box-shadow:var(--atlas-shadow-contact);}
+.atlas .frame-contact::before {content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,#f5a90022,transparent 24%,transparent 76%,#f5a90022) top/100% 1px no-repeat,linear-gradient(90deg,#f5a90022,transparent 24%,transparent 76%,#f5a90022) bottom/100% 1px no-repeat,linear-gradient(180deg,#f5a90022,transparent 24%,transparent 76%,#f5a90022) left/1px 100% no-repeat,linear-gradient(180deg,#f5a90022,transparent 24%,transparent 76%,#f5a90022) right/1px 100% no-repeat;opacity:.75;}
+.atlas .frame-contact::after {content:"";position:absolute;right:-80px;bottom:-70px;width:320px;height:320px;pointer-events:none;border-left:1px solid #f5a90055;transform:rotate(45deg);opacity:.45;z-index:1;}
+.atlas .edge-glint {position:absolute;z-index:5;pointer-events:none;background:var(--atlas-glint);filter:blur(.15px) drop-shadow(0 0 8px rgba(245,169,0,.6));opacity:.82;height:2px;width:96px;}
+.atlas .edge-glint.top {top:0;left:58%;}.atlas .edge-glint.bottom {bottom:0;left:19%;}.atlas .edge-glint.right {right:-36px;bottom:38%;transform:rotate(-48deg);}
+.atlas .frame-content {position:relative;z-index:3;min-width:0;}
+/* Product feature frame: actual cut corners + SVG rim. Outer drop shadow is an app adaptation, because clip-path clips the source box shadow. */
+.atlas .frame-product-wrap {filter:drop-shadow(0 22px 28px rgba(0,0,0,.48));min-width:0;}
+.atlas .frame-product {position:relative;isolation:isolate;overflow:hidden;padding:28px;border:1px solid rgba(245,169,0,.34);border-radius:14px;background:linear-gradient(135deg,rgba(255,255,255,.052),transparent 34%),linear-gradient(180deg,rgba(255,255,255,.026),transparent),#0b0b0b;box-shadow:0 22px 58px rgba(0,0,0,.48),inset 0 0 0 1px rgba(255,255,255,.035);--cut:22px;clip-path:polygon(var(--cut) 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%,0 var(--cut));}
+.atlas .frame-product::before,.atlas .frame-product::after {content:"";position:absolute;inset:0;z-index:1;pointer-events:none;}
+.atlas .frame-product::before {background:linear-gradient(135deg,transparent 0 12%,rgba(245,169,0,.14) 12.2%,transparent 12.6% 100%),linear-gradient(315deg,transparent 0 13%,rgba(245,169,0,.15) 13.2%,transparent 13.7% 100%);opacity:.92;}
+.atlas .frame-product::after {background:radial-gradient(circle at 36% 32%,rgba(255,255,255,.085),transparent 25%);opacity:.75;}
+.atlas .frame-product .frame-rim {position:absolute;inset:0;width:100%;height:100%;z-index:5;pointer-events:none;}
+.atlas .frame-product .edge-glint {opacity:.78;filter:blur(.15px) drop-shadow(0 0 8px rgba(245,169,0,.55));}
+.atlas .frame-product .edge-glint.top {left:auto;right:9%;width:120px;}.atlas .frame-product .edge-glint.bottom {left:7%;width:150px;}
+/* Accordion, based on live FAQ. Keep interactive states separate from static panels. */
+.atlas details {background:linear-gradient(180deg,rgba(255,255,255,.043),rgba(255,255,255,.01)),linear-gradient(180deg,#111111,#070707);box-shadow:0 18px 34px rgba(0,0,0,.24),inset 0 0 0 1px rgba(255,255,255,.025);transition:border-color 180ms ease,box-shadow 180ms ease;}
+.atlas details:hover,.atlas details[open] {border-color:rgba(245,169,0,.6);box-shadow:0 22px 42px rgba(0,0,0,.34),inset 0 0 0 1px rgba(245,169,0,.1);}
+.atlas input:focus,.atlas textarea:focus,.atlas select:focus {box-shadow:0 0 0 1px rgba(245,169,0,.18),0 0 22px rgba(245,169,0,.08),inset 0 0 0 1px rgba(255,255,255,.035);}
+@media(max-width:749px){.atlas .frame-best{padding:24px}.atlas .frame-story{padding:12px}.atlas .frame-contact,.atlas .frame-product{padding:18px}.atlas .frame-contact .edge-glint.right{display:none}}
+@media(prefers-reduced-motion:reduce){.atlas .card.interactive:hover,.atlas .card.interactive:focus-within,.atlas .card-advantage:hover{transform:none}}
