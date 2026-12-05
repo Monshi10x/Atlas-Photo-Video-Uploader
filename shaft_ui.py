@@ -36,7 +36,7 @@ class ShaftDialog(tk.Toplevel):
         ttk.Label(row,text='Inspect frame').pack(side='left');ttk.Spinbox(row,from_=0,to=self.clip.count-1,textvariable=self.index,width=7).pack(side='left',padx=6)
         ttk.Button(row,text='Show frame',command=self.show).pack(side='left')
         ttk.Checkbutton(row,text='Keep original background (disable background removal)',variable=self.keep_background).pack(side='left',padx=16)
-        tabs=ttk.Notebook(body);tabs.pack(fill='x',pady=7)
+        tabs=ttk.Notebook(body,style='Card.TNotebook');tabs.pack(fill='x',pady=7)
         basic=ttk.Frame(tabs,padding=10);advanced=ttk.Frame(tabs,padding=10);second=ttk.Frame(tabs,padding=5)
         tabs.add(basic,text='02 / Axis lock');tabs.add(advanced,text='02 / Advanced strategy');tabs.add(second,text='03 / Second pass')
         ttk.Label(basic,text='LOCK TO A FIXED VERTICAL AXIS',style='Section.TLabel').pack(anchor='w',pady=6)

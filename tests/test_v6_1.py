@@ -82,11 +82,29 @@ class ThemeTests(unittest.TestCase):
         try:
             root.withdraw(); theme.apply_theme(root)
             style = ttk.Style(root)
-            self.assertEqual(style.lookup('Gold.TButton', 'background'), theme.GOLD)
-            self.assertEqual(style.lookup('Step.TLabelframe', 'bordercolor'), theme.BORDER)
             self.assertEqual(style.lookup('Canvas.TFrame', 'background'), theme.CANVAS)
+            self.assertIn('Atlas.primary.button', str(style.layout('Gold.TButton')))
+            self.assertIn('Atlas.Card.border', str(style.layout('Step.TLabelframe')))
+            self.assertIn('Atlas.field', str(style.layout('TEntry')))
+            # Widgets build without errors using the image-based styles.
+            ttk.LabelFrame(root, text='T', style='Step.TLabelframe', padding=theme.card_padding()).pack()
+            for cls, kw in ((ttk.Button, {'style': 'Gold.TButton'}), (ttk.Entry, {}), (ttk.Combobox, {}),
+                            (ttk.Checkbutton, {}), (ttk.Radiobutton, {}), (ttk.Scale, {}), (ttk.Treeview, {})):
+                cls(root, **kw).pack()
+            root.update_idletasks()
         finally:
             root.destroy()
+
+    def test_card_recipe_matches_reference(self):
+        from theme_render import render, Recipe, Shadow
+        im = render(Recipe(10, [(0, '#333333'), (1, '#191919'), (2, '#111111')], [Shadow(0, 18, 34, 0, (0, 0, 0, 92))]),
+                    (100, 100), (8, 3, 8, 12))
+        self.assertEqual(im.size, (116, 115))
+        self.assertEqual(im.getpixel((8 + 50, 3))[:3], (0x33, 0x33, 0x33))      # 1px edge
+        self.assertEqual(im.getpixel((8 + 50, 4))[:3], (0x19, 0x19, 0x19))      # inset bevel
+        self.assertEqual(im.getpixel((8 + 50, 50)), (0x11, 0x11, 0x11, 255))    # card fill
+        self.assertLess(im.getpixel((8, 3))[3], 255)                            # rounded corner
+        self.assertGreater(im.getpixel((8 + 50, 3 + 100 + 4))[3], 0)            # drop shadow below
 
 
 if __name__ == '__main__':

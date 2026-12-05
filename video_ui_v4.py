@@ -9,7 +9,7 @@ from video_ui import VideoPanel as V3
 from video_effects import Effects,mask_frame,pose,process_clip,plan_transforms,apply_transform
 from colour_video import export_colour_loop
 from legacy_ui import DATA
-from theme import GOLD,style_toplevel,style_canvas
+from theme import GOLD,style_toplevel,style_canvas,card_padding
 
 class EffectsDialog(tk.Toplevel):
     def __init__(self,panel):
@@ -21,14 +21,14 @@ class EffectsDialog(tk.Toplevel):
         footer=ttk.Frame(self,padding=12);footer.pack(side='bottom',fill='x')
         ttk.Button(footer,text='Preview initial mask / vertical aim',command=self.preview).pack(side='left');ttk.Button(footer,text='Apply to all frames',style='Gold.TButton',command=self.apply).pack(side='right')
         body=ttk.Frame(self,padding=16);body.pack(fill='both',expand=True)
-        group=ttk.LabelFrame(body,text='01 / TRACK & STABILIZE',padding=10);group.pack(fill='x',pady=5)
+        group=ttk.LabelFrame(body,text='01 / TRACK & STABILIZE',padding=card_padding(10,6));group.pack(fill='x',pady=5)
         for k,label in [('stabilize','Smooth position jitter (preserves deliberate rotation)'),('smart_aim','Smart Aim Mask: keep measured tool axis vertical at the initial target')]:ttk.Checkbutton(group,text=label,variable=self.flags[k]).pack(anchor='w')
         row=ttk.Frame(group);row.pack(fill='x',pady=7)
         for k,label in [('strength','Strength %'),('smoothing','Smooth seconds'),('max_shift','Max shift %'),('max_angle','Max aim angle °'),('border_crop','Safety crop %')]:ttk.Label(row,text=label).pack(side='left',padx=(0,4));ttk.Entry(row,textvariable=self.v[k],width=6).pack(side='left',padx=(0,12))
         ttk.Label(group,text='Precision shaft lock overrides these tracking modes when enabled. All modes use rigid 2D alignment.',style='Muted.TLabel').pack(anchor='w')
         self.axis_lock=tk.BooleanVar(value=s.axis_lock)
         ttk.Checkbutton(group,text='Keep precision shaft lock enabled (edit its band from the video toolbar)',variable=self.axis_lock).pack(anchor='w')
-        group=ttk.LabelFrame(body,text='02 / SET THE INITIAL TOOL TARGET',padding=10);group.pack(fill='x',pady=5)
+        group=ttk.LabelFrame(body,text='02 / SET THE INITIAL TOOL TARGET',padding=card_padding(10,6));group.pack(fill='x',pady=5)
         ttk.Label(group,text='Tracking rectangle: normalized X, Y, Width, Height (0–1). Include the entire tool and its movement.').pack(anchor='w')
         row=ttk.Frame(group);row.pack(fill='x',pady=6)
         for label,var in zip(('X','Y','Width','Height'),self.roi):ttk.Label(row,text=label).pack(side='left',padx=(0,5));ttk.Entry(row,textvariable=var,width=7).pack(side='left',padx=(0,12))
@@ -36,7 +36,7 @@ class EffectsDialog(tk.Toplevel):
         for k,label in [('target_x','Target X (0–1)'),('target_y','Target Y (0–1)')]:ttk.Label(row,text=label).pack(side='left');ttk.Entry(row,textvariable=self.v[k],width=7).pack(side='left',padx=7)
         ttk.Button(row,text='Capture initial tool location',command=self.capture).pack(side='left',padx=10)
         ttk.Label(group,text='−1 automatically uses the initial measured centre. Short/round silhouettes skip axis correction.',style='Muted.TLabel').pack(anchor='w',pady=4)
-        group=ttk.LabelFrame(body,text='03 / SMART BACKGROUND MASK',padding=10);group.pack(fill='x',pady=5)
+        group=ttk.LabelFrame(body,text='03 / SMART BACKGROUND MASK',padding=card_padding(10,6));group.pack(fill='x',pady=5)
         ttk.Checkbutton(group,text='Remove background in every frame',variable=self.flags['remove_background']).pack(anchor='w')
         row=ttk.Frame(group);row.pack(fill='x',pady=5)
         for key,label in [('key_color','Original background'),('background','Replacement colour')]:
@@ -82,14 +82,14 @@ class VideoPanel(V3):
         super().__init__(parent,app);self.original=None;self.processed=None
         try:self.saved_effects=Effects(**json.loads((DATA/'video-effects.json').read_text()))
         except (OSError,ValueError,TypeError):self.saved_effects=Effects()
-        self.toolbar=ttk.Frame(self,padding=(10,3));self.toolbar.pack(fill='x',before=self.winfo_children()[0])
-        ttk.Button(self.toolbar,text='Precision shaft lock',command=self.shaft_dialog).pack(side='left')
-        ttk.Button(self.toolbar,text='Stabilization / Background',command=self.effects_dialog).pack(side='left',padx=5);ttk.Button(self.toolbar,text='Original / processed',command=self.use_original).pack(side='left',padx=5)
-        self.effect_status=ttk.Label(self.toolbar,text='Original video • effects not applied',style='Gold.TLabel');self.effect_status.pack(side='left',padx=12)
-        self.pass_toolbar=ttk.Frame(self,padding=(10,3));self.pass_toolbar.pack(fill='x',after=self.toolbar)
-        ttk.Button(self.pass_toolbar,text='Second pass on processed video…',command=self.second_dialog).pack(side='left')
-        ttk.Button(self.pass_toolbar,text='Compare first / second pass',command=self.compare_passes).pack(side='left',padx=8)
-        self.axis_status=ttk.Label(self.pass_toolbar,text='',style='Muted.TLabel');self.axis_status.pack(side='left',padx=8)
+        self.toolbar=ttk.Frame(self,padding=(0,0,0,4),style='Canvas.TFrame');self.toolbar.pack(fill='x',before=self.winfo_children()[0])
+        ttk.Button(self.toolbar,text='Precision shaft lock',style='Canvas.TButton',command=self.shaft_dialog).pack(side='left')
+        ttk.Button(self.toolbar,text='Stabilization / Background',style='Canvas.TButton',command=self.effects_dialog).pack(side='left',padx=5);ttk.Button(self.toolbar,text='Original / processed',style='Canvas.TButton',command=self.use_original).pack(side='left',padx=5)
+        self.effect_status=ttk.Label(self.toolbar,text='Original video • effects not applied',style='CanvasGold.TLabel');self.effect_status.pack(side='left',padx=12)
+        self.pass_toolbar=ttk.Frame(self,padding=(0,0,0,6),style='Canvas.TFrame');self.pass_toolbar.pack(fill='x',after=self.toolbar)
+        ttk.Button(self.pass_toolbar,text='Second pass on processed video…',style='Canvas.TButton',command=self.second_dialog).pack(side='left')
+        ttk.Button(self.pass_toolbar,text='Compare first / second pass',style='Canvas.TButton',command=self.compare_passes).pack(side='left',padx=8)
+        self.axis_status=ttk.Label(self.pass_toolbar,text='',style='Canvas.TLabel');self.axis_status.pack(side='left',padx=8)
     def shaft_dialog(self):
         if not self.clip or self.app.busy:return
         self.stop()

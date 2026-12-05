@@ -18,7 +18,7 @@ class BlockEditor(tk.Toplevel):
         self.blocks={k:parse_blocks(app.vars[k].get()) for k in ('filename_blocks','alt_blocks')};self.trees={}
         ttk.Label(self,text='BUILD YOUR IMAGE NAMES',style='Heading.TLabel').pack(anchor='w',padx=20,pady=(20,5))
         ttk.Label(self,text='Order blocks from left to right. Add text before the name for a prefix, or after it for a postfix.').pack(anchor='w',padx=20)
-        tabs=ttk.Notebook(self);tabs.pack(fill='both',expand=True,padx=20,pady=14)
+        tabs=ttk.Notebook(self,style='Card.TNotebook');tabs.pack(fill='both',expand=True,padx=20,pady=14)
         for key,title in [('filename_blocks','Filename'),('alt_blocks','Alt text')]:
             frame=ttk.Frame(tabs,padding=12);tabs.add(frame,text=title)
             tree=ttk.Treeview(frame,columns=('on','type','text'),show='headings',selectmode='browse',height=8)

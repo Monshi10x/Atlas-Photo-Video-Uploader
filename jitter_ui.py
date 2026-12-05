@@ -2,12 +2,12 @@
 from dataclasses import replace
 import tkinter as tk
 from tkinter import ttk,messagebox
-from theme import style_toplevel
+from theme import style_toplevel,card_padding
 
 
 class JitterControls(ttk.LabelFrame):
     def __init__(self,parent,s,toggle=True):
-        super().__init__(parent,text='03 / SECOND PASS — RESIDUAL JITTER',padding=8)
+        super().__init__(parent,text='03 / SECOND PASS — RESIDUAL JITTER',padding=card_padding(8,6))
         self.enabled=tk.BooleanVar(value=s.second_pass)
         if toggle:ttk.Checkbutton(self,text='Run a second pass on the completed first-pass video',variable=self.enabled).pack(anchor='w')
         else:self.enabled.set(True)

@@ -25,21 +25,38 @@ The interface now follows `Atlas_Tools_Design_System_v1.2/` (tokens in `tokens.j
   - *Apply & save defaults* in Colour Studio.
 
   *Colour Studio*, *Apply to all images* and *Precision shaft lock* are now secondary outline buttons.
-- Secondary buttons are outlined on dark and turn gold on hover and focus. Fields are near-black with a `#333333` edge and a gold edge on focus. Supporting text is muted `#b9b9b9`. The status bar is muted rather than gold, because gold isn't a warning colour.
+- Supporting text is muted `#b9b9b9`. The status bar is muted rather than gold, because gold isn't a warning colour.
 - Compact application header (*ATLAS TOOLS* / *PHOTO & VIDEO STUDIO*), with no marketing hero. Uppercase display headings use **Bebas Neue** when it's installed on the PC. Body text uses Arial, from the guide's Helvetica/Arial stack.
 
-### Documented deviations from the reference
+### How the reference look is reproduced
 
-Tk/ttk can't reproduce every web recipe in the design system:
+Tk can't draw CSS borders, radii or shadows directly. `theme_render.py` renders each `atlas.css` recipe to an image with 4× anti-aliasing, and `theme.py` uses those images as nine-slice ttk elements:
+
+- **Cards and panels** (every numbered step, and the dialog groups) use the v1.2 Shop by Type recipe: 10px radius, 1px `#333333` edge, inset 1px white bevel at 3.5%, solid `#111111`, and the `0 18px 34px` black drop shadow at 36%. Step titles sit above each card in Bebas Neue.
+- **Primary button** (`.btn`): 8px radius, gold edge, `#ffc33d → #f5a900` metallic gradient, and a soft gold glow, brighter on hover (`brightness(1.04)`, glow 26%). Pressed darkens to `#d08a00`. Disabled is 55% opacity.
+- **Secondary buttons** (`.btn.secondary`): 8px radius, gold edge, translucent black fill, with a gold wash on hover.
+- **Keyboard focus**: a 2px gold outline around the focused button.
+- **Fields and dropdowns**: 8px radius, `#333333` edge, subtle white gradient over `#101010` and an inset bevel. On focus they get a gold edge, an outer gold ring and a glow. Dropdowns use a gold chevron.
+- **Tabs** use the app-sidebar active state: `#211a0d` fill, `#59431a` edge, gold text.
+- **Tables** use `.table-wrap`: 10px radius, `#3a3324` edge, solid gold header with dark text.
+- **Checkboxes, radios and sliders**: rounded boxes, a gold check or dot, and metallic gold slider thumbs.
+- A gold **glint** divider sits under the app header.
+
+### Layout changes made for space
+
+- The **Colour Studio** button moved from a strip above step 01 into the app header.
+- The Shopify search results list only appears once a search returns products.
+- On tall screens the window opens up to 1250 px high (it was always 1050 px), so the photo list and preview get room.
+
+### Remaining deviations from the reference
 
 | Reference | In this app |
 |---|---|
-| 10px card / 8px button and field radii | Square corners. ttk has no border radius. |
-| Layered card shadow (`0 18px 34px` black .36 + inset white .035) | Flat 1px `#333333` edge. ttk has no shadows. |
-| Metallic gold gradient on primary buttons | Solid `#f5a900`, hover `#ffc33d`, pressed `#d08a00`. |
-| Hover lift (-2px buttons, -5px cards) and sheen/glint motion | None. Hover changes border and text colour only. |
-| Bebas Neue display font | Used only if installed locally; otherwise bold Arial at a smaller size. The font isn't bundled. |
-| Tabular figures for numbers | Not available in Tk; numbers use the body font. |
-| Secondary frames (story, contact, product, glints) | Not used. Every container is the primary type-card recipe. |
-
-Layouts, controls and workflows are otherwise unchanged.
+| Hover lift (-2px buttons, -5px interactive cards), sheen sweep and other motion | No motion. Hover changes the surface image (brighter gradient, gold wash) instead. |
+| Card drop shadow extends ~50px | Rendered faithfully but clipped to a 12px margin below each card and faded out. On the `#050505` canvas the clipped part is effectively invisible (it is in the web reference too). |
+| Focus outline offset 3px | Offset 2px, to keep button rows compact. |
+| Uppercase, letter-spaced 13px button labels | Button labels keep their existing wording and case (bold Arial 10). |
+| Preview canvases and the Shopify results list | Square corners with a 1px `#333333` edge: they are plain Tk widgets, not ttk. |
+| Bebas Neue | Used when installed locally; otherwise bold Arial. The font isn't bundled. |
+| Tabular figures | Not available in Tk; numbers use the body font. |
+| Secondary frames (story, contact, product, idle glints) | Not used, per v1.2: every container uses the primary type-card recipe. |

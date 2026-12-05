@@ -21,7 +21,7 @@ class ColourEditor(tk.Toplevel):
   self.status=ttk.Label(footer,text='Preview: before / after');self.status.pack(side='right')
   body=ttk.Panedwindow(self,orient='horizontal');body.pack(fill='both',expand=True,padx=12)
   controls=ttk.Frame(body);preview=ttk.Frame(body);body.add(controls,weight=2);body.add(preview,weight=3)
-  tabs=ttk.Notebook(controls);tabs.pack(fill='both',expand=True)
+  tabs=ttk.Notebook(controls,style='Card.TNotebook');tabs.pack(fill='both',expand=True)
   for title,rows in GROUPS.items():
    page=ttk.Frame(tabs);tabs.add(page,text={'Light':'Light','White balance & colour':'WB','Presence & detail':'Detail','Effects':'FX','Colour grading':'Grade','HSL / Colour mixer':'HSL'}[title]);canvas=tk.Canvas(page,bg=CARD,highlightthickness=0);scroll=ttk.Scrollbar(page,command=canvas.yview);canvas.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y');canvas.pack(fill='both',expand=True);frame=ttk.Frame(canvas,padding=10);window=canvas.create_window((0,0),window=frame,anchor='nw');frame.bind('<Configure>',lambda e,c=canvas:c.configure(scrollregion=c.bbox('all')));canvas.bind('<Configure>',lambda e,c=canvas,w=window:c.itemconfigure(w,width=e.width))
    for k,label,lo,hi,default in rows:

@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox
 from pathlib import Path
 from studio_v2 import App as V2,BlockEditor,GOLD,MUTED
-from theme import style_listbox,style_canvas,CARD
+from theme import style_listbox,style_canvas,card_padding,CARD
 from core import crop_for,source_size
 from crop_geometry import RATIOS,fit_ratio,move_box,resize_corner
 from video_ui_v4 import VideoPanel
@@ -13,15 +13,18 @@ class App(V2):
     def __init__(self):
         self.crop_gesture=None;self.live_crop=None
         super().__init__();self.title('Atlas Tools | Photo & Video Studio 4.0');self.geometry('1480x1050');self.minsize(1180,850)
+        # Use more of a tall screen so the photo list and preview get room.
+        height=min(1250,self.winfo_screenheight()-100)
+        if height>1050:self.geometry(f'1480x{height}')
         tabs=self.work.master;self.video=VideoPanel(tabs,self);tabs.insert(1,self.video,text='Video loop studio')
-    def group(self,parent,title):return ttk.LabelFrame(parent,text=title,padding=10,style='Step.TLabelframe')
+    def group(self,parent,title):return ttk.LabelFrame(parent,text=title,padding=card_padding(10,6),style='Step.TLabelframe')
     def build_workspace(self):
         match=self.group(self.work,'01 / MATCH THE SHOPIFY PRODUCT');match.pack(fill='x',pady=(0,8))
         row=ttk.Frame(match);row.pack(fill='x')
         ttk.Label(row,text='Title / sku:CODE').pack(side='left',padx=(0,8));ttk.Entry(row,textvariable=self.search,width=36).pack(side='left',fill='x',expand=True)
         ttk.Button(row,text='Search Shopify',command=self.find_products).pack(side='left',padx=8)
         ttk.Button(row,text='Use selected product',command=self.use_product).pack(side='left')
-        self.product_list=style_listbox(tk.Listbox(match,height=2,exportselection=False));self.product_list.pack(fill='x',pady=5);self.product_list.bind('<Double-1>',lambda e:self.use_product())
+        self.product_list=style_listbox(tk.Listbox(match,height=2,exportselection=False));self.product_list.bind('<Double-1>',lambda e:self.use_product())
         self.product_label=ttk.Label(match,text='Upload target: none selected • connect Shopify in Connections & setup',foreground=GOLD);self.product_label.pack(anchor='w')
         self.row_entry(match,'Basic product name',self.name)
         body=ttk.Panedwindow(self.work,orient='horizontal');body.pack(fill='both',expand=True)
@@ -75,6 +78,10 @@ class App(V2):
         visual={'logo_path','logo_x','logo_y','logo_width','logo_opacity','longest_edge','white_threshold','white_feather','preview_edge','main_logo','crop_boxes'}
         for key,var in self.vars.items():var.trace_add('write',lambda *a,k=key:self.schedule_preview() if k in visual else self.update_names())
         self.name.trace_add('write',lambda *a:self.update_names());self.square.trace_add('write',lambda *a:self.schedule_preview())
+    def show_product_list(self,count):
+        """The Shopify results list only takes space once a search has returned results."""
+        if count and not self.product_list.winfo_manager():self.product_list.pack(fill='x',pady=5,before=self.product_label)
+        if count:self.product_list.configure(height=min(4,count))
     def build_connections(self):
         shop=self.group(self.conn,'01 / CONNECT SHOPIFY');shop.pack(fill='x',pady=(0,12))
         self.row_entry(shop,'Store domain',self.vars['shop']);self.row_entry(shop,'App Client ID',self.client_id)

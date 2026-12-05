@@ -5,7 +5,7 @@ from tkinter import ttk,filedialog,messagebox
 from PIL import Image,ImageTk,ImageChops,ImageDraw
 from video_core import VideoClip,export_loop
 from core import load_proxy
-from theme import GOLD,style_canvas
+from theme import GOLD,style_canvas,card_padding
 
 class VideoPanel(ttk.Frame):
     def __init__(self,parent,app):
@@ -43,7 +43,7 @@ class VideoPanel(ttk.Frame):
         ttk.Label(out,text='Uses the logo file set in Photo workspace. Logo X/Y are OUTPUT pixels; crop fields are SOURCE pixels. MP4 export is silent H.264.',style='Muted.TLabel').pack(anchor='w',pady=4)
         row=ttk.Frame(out);row.pack(fill='x',pady=5);ttk.Button(row,text='Export looping MP4',style='Gold.TButton',command=self.export).pack(side='left');ttk.Label(row,text='The matching return frame is excluded to prevent a repeated-frame pause.',foreground=GOLD).pack(side='left',padx=15)
         for var in (self.start,self.end,*self.crop.values(),self.logo_x,self.logo_y,self.logo_width,self.opacity,self.edge):var.trace_add('write',lambda *a:self.schedule_compare())
-    def group(self,parent,title):return ttk.LabelFrame(parent,text=title,padding=10,style='Step.TLabelframe')
+    def group(self,parent,title):return ttk.LabelFrame(parent,text=title,padding=card_padding(10,6),style='Step.TLabelframe')
     def open(self):
         if self.app.busy:return
         path=filedialog.askopenfilename(title='Open rotating product video',filetypes=[('Video','*.mp4 *.mov *.m4v *.avi *.mkv *.webm')])

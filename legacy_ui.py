@@ -6,7 +6,7 @@ from dataclasses import asdict, fields
 from PIL import Image, ImageTk, ImageOps
 from core import Settings, SUPPORTED, load_image, render, choose_local, choose_ai, export_batch
 from shopify_api import Shopify, request_access_token
-from theme import apply_theme, CANVAS
+from theme import apply_theme, make_glint, CANVAS
 
 DATA=Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.config')))/'AtlasPhotoStudio'
 DATA.mkdir(parents=True,exist_ok=True)
@@ -26,10 +26,11 @@ class App(tk.Tk):
         self.load_secrets()
         apply_theme(self)
         # Compact application header (Atlas Design System v1.2: no marketing hero in working screens).
-        header=ttk.Frame(self,padding=(20,6),style='Canvas.TFrame'); header.pack(fill='x')
+        header=self.header=ttk.Frame(self,padding=(20,6),style='Canvas.TFrame'); header.pack(fill='x')
         ttk.Label(header,text='ATLAS TOOLS',style='Brand.TLabel').pack(side='left')
         ttk.Label(header,text='PHOTO & VIDEO STUDIO',style='Product.TLabel').pack(side='left',padx=16)
         ttk.Label(header,text='PREPARE  /  REVIEW  /  PUBLISH',style='Canvas.TLabel').pack(side='right')
+        make_glint(self).pack(fill='x',padx=16,pady=(0,8))
         tabs=ttk.Notebook(self); tabs.pack(fill='both',expand=True,padx=16,pady=(0,10))
         self.work=ttk.Frame(tabs,padding=14,style='Canvas.TFrame'); conn_outer=ttk.Frame(tabs,style='Canvas.TFrame'); conn_canvas=tk.Canvas(conn_outer,bg=CANVAS,highlightthickness=0); conn_scroll=ttk.Scrollbar(conn_outer,orient='vertical',command=conn_canvas.yview); conn_canvas.configure(yscrollcommand=conn_scroll.set); conn_scroll.pack(side='right',fill='y'); conn_canvas.pack(side='left',fill='both',expand=True); self.conn=ttk.Frame(conn_canvas,padding=24,style='Canvas.TFrame'); conn_window=conn_canvas.create_window((0,0),window=self.conn,anchor='nw'); self.conn.bind('<Configure>',lambda e:conn_canvas.configure(scrollregion=conn_canvas.bbox('all'))); conn_canvas.bind('<Configure>',lambda e:conn_canvas.itemconfigure(conn_window,width=e.width))
         tabs.add(self.work,text='Photo workspace'); tabs.add(conn_outer,text='Connections & setup')
@@ -292,6 +293,7 @@ class App(tk.Tk):
         def done(products):
             self.products=products;self.product_list.delete(0,'end')
             for p in products:self.product_list.insert('end',p['title']+'  |  '+p['handle'])
+            getattr(self,'show_product_list',lambda count:None)(len(products))
             self.status.set(f'{len(products)} products found. Select the exact product.')
         self.run_job('Searching Shopify…',lambda:client.search(q),done)
     def use_product(self):
