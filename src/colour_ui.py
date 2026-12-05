@@ -45,13 +45,20 @@ class ColourEditor(tk.Toplevel):
   ttk.Label(preview,text='Display-referred controls for edited images/video. No RAW recovery or Lightroom XMP compatibility.\nGrade is applied before logo overlays; alpha is preserved. Detail preview is approximate.',wraplength=600,style='Muted.TLabel').pack(anchor='w',padx=8,pady=8)
   self.base=self.get_base();self.after(80,self.poll);self.schedule();self.protocol('WM_DELETE_WINDOW',self.close)
  def get_base(self):
+  self.test_ramp=False
   try:
-   if self.source=='video' and self.app.video.clip:
-    clip=self.app.video.clip;index=max(0,min(clip.count-1,int(self.app.video.start.get())));im=clip.rgba_frame(index) if hasattr(clip,'rgba_frame') else clip.frame(index);im.thumbnail((540,540));return im
+   video=self.app.video;clip=video.export_clip() if self.source=='video' else None
+   if clip:
+    # The stage step 4 exports (what the grade is applied to), at the frame shown in the preview.
+    index=max(0,min(clip.count-1,int(video.frame_no.get()) if clip is video.clip else 0))
+    im=clip.preview_rgba(index) if hasattr(clip,'preview_rgba') else None
+    if im is None:im=clip.rgba_frame(index) if hasattr(clip,'alpha_proxy') else clip.preview_frame(index)
+    im.thumbnail((540,540));return im
    i=self.app.current()
    if i is not None:return load_proxy(self.app.photos[i]['path'],540)
   except Exception:pass
   # Neutral ramp is useful when configuring presets before importing media.
+  self.test_ramp=True
   ramp=np.tile(np.arange(256,dtype=np.uint8),(256,1));return Image.fromarray(np.dstack((ramp,ramp,ramp)))
  def settings(self):return validate({**{k:float(v.get()) for k,v in self.v.items()},**{k:json.loads(v.get()) for k,v in self.curves.items()}})
  def set_value(self,key,value):self.v[key].set(str(value));self.schedule()
@@ -86,7 +93,7 @@ class ColourEditor(tk.Toplevel):
   for i,(label,im) in enumerate([('BEFORE',self.base.copy()),('AFTER',after.copy())]):
    im.thumbnail((w//2-12,h-50));
    if i==0:self.before_bounds=((i+.5)*w/2-im.width/2,h/2+10-im.height/2,im.width,im.height)
-   ph=ImageTk.PhotoImage(im);self.images.append(ph);self.canvas.create_text((i+.5)*w/2,20,text=label,fill=GOLD);self.canvas.create_image((i+.5)*w/2,h/2+10,image=ph)
+   ph=ImageTk.PhotoImage(im);self.images.append(ph);self.canvas.create_text((i+.5)*w/2,20,text=label+(' • test ramp: no '+('video loaded' if self.source=='video' else 'photo selected') if getattr(self,'test_ramp',False) else ''),fill=GOLD);self.canvas.create_image((i+.5)*w/2,h/2+10,image=ph)
   self.hist.delete('all');arr=np.asarray(after.convert('RGB'));hw=max(256,self.hist.winfo_width());hh=100
   for c,color in enumerate(('#e66b6b','#64ca83','#6e95ed')):
    counts=np.histogram(arr[:,:,c],bins=128,range=(0,256))[0];counts=np.log1p(counts);counts/=max(1,counts.max());points=[]
