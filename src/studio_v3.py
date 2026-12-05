@@ -55,7 +55,7 @@ class App(V2):
         ttk.Button(row,text='Edit mainshot crop',command=self.start_crop).pack(side='left')
         ttk.Button(row,text='Finished preview',command=self.end_crop).pack(side='left',padx=6)
         ttk.Button(row,text='View edit',command=self.view_edit).pack(side='left')
-        ttk.Button(row,text='Preview Full Output',command=lambda:__import__('full_output').photo(self)).pack(side='left',padx=(6,0))
+        ttk.Button(row,text='Preview One Finished Image',command=lambda:__import__('full_output').photo(self)).pack(side='left',padx=(6,0))
         ttk.Label(row,text='Aspect').pack(side='left',padx=(8,5));combo=ttk.Combobox(row,textvariable=self.vars['crop_aspect'],values=list(RATIOS),state='readonly',width=10);combo.pack(side='left');combo.bind('<<ComboboxSelected>>',lambda e:self.change_aspect())
         self.canvas=style_canvas(tk.Canvas(crop,height=240));self.canvas.pack(fill='both',expand=True,pady=6)
         self.canvas.bind('<Configure>',lambda e:self.schedule_preview());self.canvas.bind('<Button-1>',self.pointer_down);self.canvas.bind('<B1-Motion>',self.pointer_move);self.canvas.bind('<ButtonRelease-1>',self.pointer_up)

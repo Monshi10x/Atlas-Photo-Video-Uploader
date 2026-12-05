@@ -154,8 +154,14 @@ class VideoPanel(V3):
         ttk.Label(step3, text='Same AI as photo background removal, run on every frame of the loop locally. Higher threshold removes more; shrink the edge if a halo remains.',
                   style='Muted.TLabel', wraplength=640).pack(anchor='w', pady=(2, 6))
         row = ttk.Frame(step3); row.pack(fill='x')
+        ttk.Label(row, text='Frame').pack(side='left'); spin = self.frame_spinbox(row); spin.pack(side='left', padx=(4, 6)); self.bg_widgets.append(spin)
+        self.apply3_frame = ttk.Button(row, text='Apply Step 3 to Frame', command=lambda: __import__('full_output').step3_frame(self))
+        self.apply3_frame.pack(side='left', padx=(0, 8))
         self.apply3 = ttk.Button(row, text='Apply step 3', style='Gold.TButton', command=self.apply_step3); self.apply3.pack(side='left')
         self.estimate = ttk.Label(row, text='', style='Muted.TLabel'); self.estimate.pack(side='left', padx=10)
+        ttk.Label(step3, text='Apply Step 3 to Frame shows the chosen frame at final quality, so you can settle the settings before running them on every frame.',
+                  style='Muted.TLabel', wraplength=640).pack(anchor='w', pady=(4, 0))
+        self.tested = None   # (settings, frame) last tried with Apply Step 3 to Frame
         self.step3_status = ttk.Label(step3, text='', style='Muted.TLabel', wraplength=640); self.step3_status.pack(anchor='w', pady=(6, 0))
         self.steady_changed(); self.background_changed()
 
@@ -170,7 +176,8 @@ class VideoPanel(V3):
     def background_changed(self):
         on = self.bg_on.get()
         for w in self.bg_widgets: w.configure(state=('readonly' if isinstance(w, ttk.Combobox) else 'normal') if on else 'disabled')
-        self.apply3.configure(state='normal' if on else 'disabled')
+        for b in (self.apply3, self.apply3_frame): b.configure(state='normal' if on else 'disabled')
+        self.sync_frame_spins()
         if self.engine_key() == 'colour_key':
             if not self.key_row.winfo_manager(): self.key_row.pack(fill='x', pady=3, before=self.replace_row)
         elif self.key_row.winfo_manager(): self.key_row.pack_forget()
@@ -293,8 +300,13 @@ class VideoPanel(V3):
         except ValueError as e: messagebox.showerror('Step 3', str(e)); return
         source = self.step3_source()
         seconds = estimate_seconds(s.engine, source.count, source.size)
-        if seconds > 180 and not messagebox.askyesno('Apply step 3', f'{ENGINES[s.engine]} on {source.count} frames will take about {self.duration_text(seconds)}.\n\n'
-                                                     'Fast AI, a lower loop frame rate or a smaller working size (step 1) are quicker. Continue?'): return
+        untested = not self.tested or self.tested[0] != s
+        if untested or seconds > 180:
+            notes = []
+            if untested: notes.append("These settings haven't been checked on a frame yet. Apply Step 3 to Frame shows one frame at final quality first.")
+            if seconds > 180: notes.append(f'{ENGINES[s.engine]} on {source.count} frames will take about {self.duration_text(seconds)}. '
+                                           'Fast AI, a lower loop frame rate or a smaller working size (step 1) are quicker.')
+            if not messagebox.askyesno('Apply step 3', '\n\n'.join(notes) + f'\n\nApply step 3 to all {source.count} frames?'): return
         self.saved_background = s
         try: BACKGROUND_FILE.write_text(json.dumps(asdict(s), indent=2))
         except OSError: pass
@@ -302,6 +314,10 @@ class VideoPanel(V3):
         self.app.run_job(f'Step 3: removing the background ({ENGINES[s.engine].split(" (")[0]})…',
                          lambda: remove_background_clip(source, s, lambda m: self.app.events.put(('log', m)), PREVIEW_EDGE),
                          self.accept_step3)
+
+    def frame_tested(self, settings, index):
+        """Remember which step 3 settings were checked on a frame (Apply step 3 asks otherwise)."""
+        self.tested = (settings, index); self.stages_changed()
 
     def accept_step3(self, clip):
         self.drop_stage('processed'); self.processed = clip; self.reset_crop(clip); self.refresh_stages(STAGES[3])
@@ -331,5 +347,6 @@ class VideoPanel(V3):
         else:
             b = self.processed.background_settings
             three = f'Applied: {ENGINES[b.engine].split(" (")[0]} • ' + ('transparent' if b.background == 'transparent' else f'background {b.background}') + f' • {self.processed.count} frames.'
+        if getattr(self, 'tested', None) and self.original is not None: three += f' Settings last checked on frame {self.tested[1]}.'
         self.step3_status.configure(text=three, style='Gold.TLabel' if self.processed else 'Muted.TLabel')
         self.update_estimate()

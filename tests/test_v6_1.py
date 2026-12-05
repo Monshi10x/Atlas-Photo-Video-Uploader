@@ -209,6 +209,34 @@ class LoopCutTests(unittest.TestCase):
         finally:
             clip.close()
 
+    def test_step3_on_one_frame_is_full_resolution(self):
+        from video_core import VideoClip
+        from video_background import BackgroundSettings
+        from colour_video import output_frame
+        from colour import DEFAULT
+        clip = VideoClip(self.source)
+        try:
+            s = BackgroundSettings(engine='colour_key', key_color='#000000', tolerance=30, background='transparent')
+            im = output_frame(clip, 3, dict(DEFAULT), None, max(128, max(clip.size)), background=s)
+            self.assertEqual(im.size, clip.size)
+            self.assertEqual(im.mode, 'RGBA')
+        finally:
+            clip.close()
+
+    def test_frame_box_is_clamped(self):
+        import tkinter as tk
+        from types import SimpleNamespace
+        from full_output import frame_index
+        root = tk.Tk(); root.withdraw()
+        try:
+            panel = SimpleNamespace(test_frame=tk.StringVar(root, '999'), frame_no=tk.IntVar(root, 4))
+            clip = SimpleNamespace(count=31)
+            self.assertEqual(frame_index(panel, clip), 30); self.assertEqual(panel.test_frame.get(), '30')
+            panel.test_frame.set('-5'); self.assertEqual(frame_index(panel, clip), 0)
+            panel.test_frame.set('abc'); self.assertEqual(frame_index(panel, clip), 4)   # falls back to the scrubber
+        finally:
+            root.destroy()
+
     def test_cut_keeps_frames_and_grid(self):
         from video_core import VideoClip, trim_clip
         full = VideoClip(self.source)

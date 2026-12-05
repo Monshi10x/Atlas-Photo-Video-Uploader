@@ -64,12 +64,13 @@ Every photo or video export also saves the project as `<product name>.AtlasPhoto
 
 **Opening on double-click:** on start-up the app registers `.AtlasPhotoStudio` for the current Windows user (HKCU; no admin rights needed), so double-clicking a project opens it.
 
-## Preview Full Output
+## Preview One Finished Image / Frame, and Apply Step 3 to Frame
 
-**Preview Full Output** renders one item through the real export pipeline at full export size and opens it in a pop-up. Fit, 100 % and 200 % zoom are available, along with mouse-wheel zoom and drag to pan, and transparency shows over a checkerboard. Use it to judge edges, grading and the logo, which the fast low-resolution previews can hide.
+These buttons render one item through the real export pipeline at final quality and open it in a pop-up. Fit, 100 % and 200 % zoom are available, along with mouse-wheel zoom and drag to pan, and transparency shows over a checkerboard. Use them to judge edges, grading and the logo, which the fast low-resolution previews can hide.
 
-- **Photos (step 04):** the selected photo at its exact export size, after PNG/JPEG encoding, with the file size shown.
-- **Video (preview card):** the current frame at the export size, with crop, grade and logo. If background removal is ticked but step 3 isn't applied yet, or its settings have changed, the step 3 settings are tried on that one frame. That checks them before running the whole loop.
+- **Preview One Finished Image (photo step 04):** the selected photo at its exact export size, after PNG/JPEG encoding, with the file size shown.
+- **Preview One Finished Frame (video preview card):** the frame typed in the **Frame** box next to it, at the export size, with crop, grade and logo. The box only accepts frames that exist (0 to the last frame) and follows the scrubber. If background removal is ticked but step 3 isn't applied yet, or its settings have changed, the step 3 settings are tried on that frame.
+- **Apply Step 3 to Frame (video step 3):** background removal on the chosen frame only, at the full working resolution, uncropped, with no grade or logo, so the cutout edge itself can be judged. It shares the Frame box with the preview card. Use it to settle the settings before **Apply step 3** runs them on every frame. Apply step 3 asks for confirmation when the current settings haven't been checked on a frame, and step 3's status shows the last frame checked.
 
 ## Container styling
 

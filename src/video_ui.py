@@ -120,6 +120,7 @@ class VideoPanel(ttk.Frame):
         self.logo_corner = tk.StringVar(value=saved.get('logo_corner') or 'Top left')
         self.info = tk.StringVar(value='Open a rotating product video. Analysis and export run locally.')
         self.stage = tk.StringVar(value=STAGES[0]); self.view_mode = tk.StringVar(value='join'); self.frame_no = tk.IntVar(value=0)
+        self.test_frame = tk.StringVar(value='0'); self.frame_spins = []   # frame for the one-frame renders
         self.step1_controls = []
 
         split = ttk.Panedwindow(self, orient='horizontal'); split.pack(fill='both', expand=True)
@@ -208,7 +209,10 @@ class VideoPanel(ttk.Frame):
         row = ttk.Frame(card); row.pack(fill='x', pady=(6, 0))
         for text, cmd in [('Play across join', lambda: self.play(True)), ('Play loop', lambda: self.play(False)), ('Stop', self.stop)]:
             ttk.Button(row, text=text, command=cmd).pack(side='left', padx=(0, 8))
-        ttk.Button(row, text='Preview Full Output', command=lambda: __import__('full_output').video(self)).pack(side='right')
+        row = ttk.Frame(card); row.pack(fill='x', pady=(6, 0))
+        ttk.Button(row, text='Preview One Finished Frame', command=lambda: __import__('full_output').video(self)).pack(side='right')
+        self.frame_spinbox(row).pack(side='right', padx=(4, 8)); ttk.Label(row, text='Frame').pack(side='right')
+        ttk.Label(row, text='Full export size and quality, one frame', style='Muted.TLabel').pack(side='left')
 
         self.build_steps(self.step2, self.step3)
         self.set_loop_state(False)
@@ -244,6 +248,7 @@ class VideoPanel(ttk.Frame):
         if clip is None: return
         self.stop(redraw=False); self.clip = clip; self.stage.set(name)
         self.frame_no.set(min(self.frame_no.get(), clip.count - 1)); self.scrub.configure(to=max(1, clip.count - 1))
+        self.sync_frame_spins()
         if not getattr(clip, 'preview_thread', None):
             clip.start_preview(PREVIEW_EDGE, on_ready=lambda c: self.app.events.put(('call', self.redraw)))
         self.redraw()
@@ -498,6 +503,37 @@ class VideoPanel(ttk.Frame):
     def scrubbed(self):
         if self.playing: self.stop(redraw=False)
         self.view_mode.set('frame'); self.schedule_compare()
+        source = self.finished_frames_clip()
+        if source is not None and self.clip is not None and self.clip.count == source.count:
+            self.test_frame.set(str(int(self.frame_no.get())))   # the Frame boxes follow the scrubber
+
+    # --- One-frame renders (Preview One Finished Frame, Apply Step 3 to Frame) ---------------
+    def frame_spinbox(self, parent):
+        """A Frame box for the one-frame renders, kept between 0 and the last frame."""
+        box = ttk.Spinbox(parent, textvariable=self.test_frame, from_=0, to=0, increment=1, width=6)
+        box.bind('<FocusOut>', lambda e: self.clamp_test_frame()); box.bind('<Return>', lambda e: self.clamp_test_frame())
+        self.frame_spins.append(box)
+        return box
+
+    def finished_frames_clip(self):
+        """The clip the one-frame renders read (the step 3 source when step 3 isn't applied)."""
+        clip = self.export_clip()
+        if getattr(self, 'bg_on', None) is not None and self.bg_on.get() and getattr(self, 'processed', None) is None:
+            clip = self.step3_source() or clip
+        return clip
+
+    def clamp_test_frame(self):
+        clip = self.finished_frames_clip()
+        if clip is None: return
+        try: index = int(float(self.test_frame.get()))
+        except ValueError: index = int(self.frame_no.get())
+        self.test_frame.set(str(max(0, min(clip.count - 1, index))))
+
+    def sync_frame_spins(self):
+        clip = self.finished_frames_clip()
+        if clip is None or not self.frame_spins: return
+        for box in self.frame_spins: box.configure(to=max(0, clip.count - 1))
+        self.clamp_test_frame()
 
     def stop(self, redraw=True):
         self.playing = False
