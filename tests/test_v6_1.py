@@ -491,17 +491,38 @@ class VideoNamingTests(unittest.TestCase):
                     return {'stagedUploadsCreate': {'stagedTargets': [{'url': 'https://upload.test', 'resourceUrl': 'https://res.test/v', 'parameters': []}], 'userErrors': []}}
                 if 'mutation Attach' in query:
                     calls['attach'] = variables['media'][0]; return {'productUpdate': {'userErrors': [], 'product': {'id': 'pid'}}}
+                if 'mutation Reorder' in query:
+                    calls['moves'] = variables['moves']; return {'productReorderMedia': {'job': None, 'mediaUserErrors': []}}
                 self.fail('Unexpected operation: ' + query)
-            video = {'id': 'gid://shopify/Video/1', 'alt': alt}
-            media = [('Bit', []), ('Bit', [{**video, 'status': 'PROCESSING'}]), ('Bit', [{**video, 'status': 'READY'}])]
+            video = {'id': 'gid://shopify/Video/1', 'alt': alt, 'mediaContentType': 'VIDEO'}
+            a = {'id': 'img1', 'alt': 'Main', 'status': 'READY'}; b = {'id': 'img2', 'alt': 'Side', 'status': 'READY'}
+            media = [('Bit', [a, b]), ('Bit', [a, b, {**video, 'status': 'PROCESSING'}]), ('Bit', [a, b, {**video, 'status': 'READY'}]),
+                     ('Bit', [a, b, {**video, 'status': 'READY'}]), ('Bit', [a, {**video, 'status': 'READY'}, b])]
             item = {'file': str(p), 'alt': alt, 'sha256': hashlib.sha256(b'video').hexdigest()}
             with mock.patch.object(client, 'media', side_effect=media), mock.patch.object(client, 'gql', side_effect=gql),                     mock.patch('shopify_api.requests.post', return_value=mock.Mock(ok=True)), mock.patch('shopify_api.time.sleep'):
                 self.assertEqual(client.upload_video('pid', item, Path(tmp) / 'ledger.json', lambda m: None), 'ready')
             self.assertEqual(calls['stage']['resource'], 'VIDEO'); self.assertEqual(calls['stage']['mimeType'], 'video/mp4')
             self.assertEqual(calls['stage']['fileSize'], '5')
             self.assertEqual(calls['attach']['mediaContentType'], 'VIDEO'); self.assertEqual(calls['attach']['alt'], alt)
+            self.assertEqual(calls['moves'], [{'id': 'img1', 'newPosition': '0'}, {'id': 'gid://shopify/Video/1', 'newPosition': '1'}])
             self.assertEqual(shopify_api.media_type('a.MOV'), ('VIDEO', 'video/quicktime'))
             self.assertEqual(shopify_api.media_type('a.png'), ('IMAGE', 'image/png'))
+
+    def test_photo_upload_keeps_video_second(self):
+        import hashlib, shopify_api
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / 'a.jpg'; p.write_bytes(b'photo'); digest = hashlib.sha256(b'photo').hexdigest()
+            client = shopify_api.Shopify('atlas.myshopify.com', 'test'); pid = 'pid'
+            key = hashlib.sha256((client.shop + pid + digest + 'Main').encode()).hexdigest()
+            ledger = Path(tmp) / 'ledger.json'; ledger.write_text(json.dumps({key: {'id': 'img1'}}))
+            vid = {'id': 'vid', 'alt': 'V', 'status': 'READY', 'mediaContentType': 'VIDEO'}; img = {'id': 'img1', 'alt': 'Main', 'status': 'READY'}
+            moves = []
+
+            def gql(query, variables):
+                moves.append(variables['moves']); return {'productReorderMedia': {'job': None, 'mediaUserErrors': []}}
+            with mock.patch.object(client, 'media', side_effect=[('Bit', [vid, img]), ('Bit', [vid, img]), ('Bit', [img, vid])]), mock.patch.object(client, 'gql', side_effect=gql):
+                client.upload(pid, [{'file': str(p), 'sha256': digest, 'alt': 'Main'}], ledger, lambda m: None)
+            self.assertEqual(moves, [[{'id': 'img1', 'newPosition': '0'}, {'id': 'vid', 'newPosition': '1'}]])
 
     def test_sidecars_go_to_edit_settings(self):
         import colour_video, inspect

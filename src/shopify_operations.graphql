@@ -1,6 +1,6 @@
 query Search($q: String!) { products(first: 30, query: $q) { nodes { id title handle } } }
 
-query Product($id: ID!, $cursor: String) { product(id: $id) { id title media(first: 100, after: $cursor) { nodes { id alt status } pageInfo { hasNextPage endCursor } } } }
+query Product($id: ID!, $cursor: String) { product(id: $id) { id title media(first: 100, after: $cursor) { nodes { id alt status mediaContentType } pageInfo { hasNextPage endCursor } } } }
 
 mutation Stage($input: [StagedUploadInput!]!) { stagedUploadsCreate(input: $input) { stagedTargets { url resourceUrl parameters { name value } } userErrors { field message } } }
 

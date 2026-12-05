@@ -6,7 +6,7 @@ requests = lazy_module('requests')
 
 API_VERSION='2026-07'
 SEARCH='''query Search($q: String!) { products(first: 30, query: $q) { nodes { id title handle } } }'''
-PRODUCT='''query Product($id: ID!, $cursor: String) { product(id: $id) { id title media(first: 100, after: $cursor) { nodes { id alt status } pageInfo { hasNextPage endCursor } } } }'''
+PRODUCT='''query Product($id: ID!, $cursor: String) { product(id: $id) { id title media(first: 100, after: $cursor) { nodes { id alt status mediaContentType } pageInfo { hasNextPage endCursor } } } }'''
 STAGE='''mutation Stage($input: [StagedUploadInput!]!) { stagedUploadsCreate(input: $input) { stagedTargets { url resourceUrl parameters { name value } } userErrors { field message } } }'''
 ATTACH='''mutation Attach($product: ProductUpdateInput!, $media: [CreateMediaInput!]) { productUpdate(product: $product, media: $media) { product { id } userErrors { field message } } }'''
 REORDER='''mutation Reorder($id: ID!, $moves: [MoveInput!]!) { productReorderMedia(id: $id, moves: $moves) { job { id done } mediaUserErrors { field message } } }'''
@@ -95,19 +95,38 @@ class Shopify:
             if all(statuses.get(mid)=='READY' for mid in ids): break
             time.sleep(2)
         else: raise RuntimeError('Images are attached but still processing. Re-run upload later to check and order them; ledger prevents duplicates.')
-        job=self.check(self.gql(REORDER,{'id':pid,'moves':[{'id':mid,'newPosition':str(i)} for i,mid in enumerate(ids)]})['productReorderMedia'])['job']
-        if job:
-            for _ in range(30):
-                if self.gql(JOB,{'id':job['id']})['job']['done']: break
-                time.sleep(2)
-            else: raise RuntimeError('Uploaded successfully; ordering is still pending. Check Shopify.')
+        # The photos go first, except that a product video keeps the second position.
+        video=next((m['id'] for m in existing if m.get('mediaContentType')=='VIDEO' and m['id'] not in ids),None)
+        order=ids[:1]+[video]+ids[1:] if video and ids else list(ids)
+        if not self.reorder(pid,order): raise RuntimeError('Uploaded successfully; ordering is still pending. Check Shopify.')
         _,final=self.media(pid)
         expected={mid:im['alt'] for mid,im in zip(ids,images)}
         if any(m['alt']!=expected[m['id']] for m in final if m['id'] in expected): raise RuntimeError('Images attached, but alt-text verification failed. Check Shopify.')
-        if [m['id'] for m in final[:len(ids)]]!=ids: raise RuntimeError('Images uploaded, but order verification failed. Check product media.')
-        log(f'Verified {len(ids)} images on {title}. Existing photos retained after this batch.')
+        if [m['id'] for m in final[:len(order)]]!=order: raise RuntimeError('Images uploaded, but order verification failed. Check product media.')
+        log(f'Verified {len(ids)} images on {title}'+(' (the video stays second)' if video and ids else '')+'. Existing photos retained after this batch.')
+    def reorder(self,pid,order):
+        """Move ``order`` (media ids) to positions 0, 1, … and wait for Shopify's job. False if it is still pending."""
+        job=self.check(self.gql(REORDER,{'id':pid,'moves':[{'id':mid,'newPosition':str(i)} for i,mid in enumerate(order)]})['productReorderMedia'])['job']
+        if job:
+            for _ in range(30):
+                if self.gql(JOB,{'id':job['id']})['job']['done']: return True
+                time.sleep(2)
+            return False
+        return True
+    def place_video(self,pid,mid,log):
+        """Put the video in the second position (first when it is the only media) and verify it."""
+        _,existing=self.media(pid); ids=[m['id'] for m in existing]
+        if mid not in ids: raise RuntimeError('The uploaded video is no longer on the product. Check Shopify.')
+        position=min(1,len(ids)-1)
+        if ids.index(mid)!=position:
+            if not self.reorder(pid,[mid] if position==0 else [ids[0] if ids[0]!=mid else ids[1],mid]):
+                raise RuntimeError('Video uploaded; moving it to the second position is still pending. Check Shopify.')
+            _,existing=self.media(pid); ids=[m['id'] for m in existing]
+            if mid not in ids or ids.index(mid)!=position:
+                raise RuntimeError('Video uploaded, but it could not be verified in the second position. Check product media.')
+        log('The video is in the second position.' if position==1 else 'The video is the only media, so it is first.')
     def upload_video(self,pid,video,state_path,log,wait=600):
-        """Attach the exported 360 rotation video after the product's existing media.
+        """Attach the exported 360 rotation video and move it to the second position.
 
         Returns 'ready', or 'processing' when Shopify is still transcoding after ``wait`` s
         (the video then appears on the product by itself; the ledger prevents duplicates)."""
@@ -121,8 +140,10 @@ class Shopify:
             if found is None: raise RuntimeError('The uploaded video is no longer on the product. Check Shopify.')
             if found['alt']!=video['alt']: raise RuntimeError('Video attached, but alt-text verification failed. Check Shopify.')
             if found['status']=='FAILED': raise RuntimeError('Shopify could not process the video. Check the product media.')
-            if found['status']=='READY': log(f'Verified the 360 rotation video on {title}.'); return 'ready'
+            if found['status']=='READY':
+                self.place_video(pid,mid,log); log(f'Verified the 360 rotation video on {title}.'); return 'ready'
             if time.time()>deadline:
+                self.place_video(pid,mid,log)
                 log('Video attached; Shopify is still processing it. It appears on the product when processing finishes.'); return 'processing'
             log('Shopify is processing the video…'); time.sleep(5)
 

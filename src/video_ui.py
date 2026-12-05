@@ -661,7 +661,7 @@ class VideoPanel(ttk.Frame):
             return
         if not messagebox.askyesno('Approve upload', f'Upload the 360 rotation video to:\n{product["title"]}\n{client.shop}\n\n'
                                    f'File: {Path(video["file"]).name}\nAlt text: {video["alt"]}\n\n'
-                                   "It is added after the product's existing media. Continue?"): return
+                                   "It goes in the second position of the product's media. Continue?"): return
         from legacy_ui import DATA
         pid = product['id']; item = {k: video[k] for k in ('file', 'alt', 'sha256')}
 
