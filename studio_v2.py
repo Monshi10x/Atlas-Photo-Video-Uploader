@@ -89,7 +89,7 @@ class App(BaseApp):
         super().__init__();self.title('Atlas Tools | Photo Studio 2.0');self.geometry('1450x960');self.minsize(1120,780)
         # Styling comes from theme.apply_theme (called in legacy_ui) using Atlas Design System v1.2 tokens.
         # Reserve the status line before allowing the notebook to expand.
-        status_widget=self.winfo_children()[-1];status_widget.pack_configure(side='bottom',before=self.work.master)
+        self.status_label.pack_configure(side='bottom',before=self.work.master)
         self.vars['shop'].trace_add('write',lambda *a:self.schedule_domain_save())
         self.after(60,self.receive_previews)
     def build_workspace(self):

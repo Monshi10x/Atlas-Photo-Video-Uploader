@@ -83,8 +83,8 @@ class ThemeTests(unittest.TestCase):
             root.withdraw(); theme.apply_theme(root)
             style = ttk.Style(root)
             self.assertEqual(style.lookup('Canvas.TFrame', 'background'), theme.CANVAS)
-            self.assertIn('Atlas.primary.button', str(style.layout('Gold.TButton')))
-            self.assertIn('Atlas.Card.border', str(style.layout('Step.TLabelframe')))
+            self.assertIn('Atlas.primary.card.button', str(style.layout('Gold.TButton')))
+            self.assertIn('Atlas.Card.canvas.border', str(style.layout('Step.TLabelframe')))
             self.assertIn('Atlas.field', str(style.layout('TEntry')))
             # Widgets build without errors using the image-based styles.
             ttk.LabelFrame(root, text='T', style='Step.TLabelframe', padding=theme.card_padding()).pack()
@@ -92,6 +92,28 @@ class ThemeTests(unittest.TestCase):
                             (ttk.Checkbutton, {}), (ttk.Radiobutton, {}), (ttk.Scale, {}), (ttk.Treeview, {})):
                 cls(root, **kw).pack()
             root.update_idletasks()
+        finally:
+            root.destroy()
+
+    def test_resize_is_throttled(self):
+        import time, tkinter as tk
+        from tkinter import ttk
+        import theme
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(f'No display: {error}')
+        try:
+            root.geometry('400x300'); theme.apply_theme(root)
+            shell = ttk.Frame(root); theme.throttle_resize(root, shell, delay=50)
+            root.update()
+            self.assertEqual(shell.winfo_width(), root.winfo_width())
+            root.geometry('500x350'); root.update()
+            self.assertNotEqual(shell.winfo_width(), root.winfo_width())   # frozen while resizing
+            end = time.time() + 2
+            while shell.winfo_width() != root.winfo_width() and time.time() < end:
+                root.update()
+            self.assertEqual((shell.winfo_width(), shell.winfo_height()), (root.winfo_width(), root.winfo_height()))
         finally:
             root.destroy()
 

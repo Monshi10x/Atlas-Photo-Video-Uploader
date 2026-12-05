@@ -134,6 +134,7 @@ class _Images:
             self.scale = 1.0
         self.recipes = _recipes()
         self.keep = []
+        self.rendered = {}
 
     def px(self, v):
         return round(v * self.scale)
@@ -143,11 +144,22 @@ class _Images:
         self.keep.append(ph)
         return ph
 
-    def surface(self, name, box, margins=(0, 0, 0, 0), mark=None, mark_colour=None):
-        im = render(self.recipes[name], box, margins, self.scale)
-        if mark:
-            draw_mark(im, mark, mark_colour, self.scale)
-        return self.photo(im)
+    def surface(self, name, box, margins=(0, 0, 0, 0), mark=None, mark_colour=None, on=CARD):
+        """Render a recipe and flatten it onto its parent colour ``on``.
+
+        Flattened images are fully opaque. Tk draws an opaque photo with a plain
+        blit, but blends any image with partial alpha in software over its whole
+        area on every repaint, which made resizing take seconds.
+        """
+        key = (name, tuple(box), tuple(margins), mark, mark_colour)
+        im = self.rendered.get(key)
+        if im is None:   # canvas and card variants share one render
+            im = self.rendered[key] = render(self.recipes[name], box, margins, self.scale)
+            if mark:
+                draw_mark(im, mark, mark_colour, self.scale)
+        base = Image.new('RGBA', im.size, rgba(on))
+        base.alpha_composite(im)
+        return self.photo(base.convert('RGB'))
 
     def solid(self, colour):
         return self.photo(Image.new('RGBA', (4, 4), rgba(colour)))
@@ -164,8 +176,51 @@ def _states(style, name, images, default, states, border, padding, size, sticky=
 
 
 def _on(fill, children):
-    """Wrap a layout in a parent-colour fill so the surface images blend over it."""
-    return [('Atlas.fill.' + fill, {'sticky': 'nswe', 'children': children})]
+    """Wrap a layout in a parent-colour fill so the surface images blend over it.
+
+    The fill is clam's native Frame.border (one solid rectangle in the style's
+    ``background``), not an image: ttk tiles image elements, and a small tiled
+    fill made every repaint cost thousands of alpha-blended draws.
+    """
+    return [('Frame.border', {'sticky': 'nswe', 'children': children})]
+
+
+# Parent colour under each surface style (see _on). Set once in apply_theme.
+_FILLS = {'Card.TFrame': CANVAS, 'Step.TLabelframe': CANVAS, 'TLabelframe': CARD,
+          'TButton': CARD, 'Canvas.TButton': CANVAS, 'Gold.TButton': CARD,
+          'TEntry': CARD, 'TCombobox': CARD, 'TCheckbutton': CARD, 'TRadiobutton': CARD,
+          'TNotebook.Tab': CANVAS, 'Card.TNotebook.Tab': CARD, 'Treeview': CARD, 'Horizontal.TScale': CARD}
+
+
+def _stop_full_window_repaints(root):
+    """Stop Windows repainting every widget whenever the window is resized.
+
+    Tk registers its window classes (TkTopLevel, TkChild) with CS_HREDRAW and
+    CS_VREDRAW, so any resize invalidates the whole window tree and all ~230
+    widgets repaint on every resize step. Widgets that actually change size still
+    redraw themselves (Tk handles their ConfigureNotify), so clearing the two
+    class flags removes only the redundant repaints: resizing goes from
+    hundreds of milliseconds to a few. The flags are per class, so this covers
+    dialogs too. No-op off Windows.
+    """
+    import sys
+    if sys.platform != 'win32':
+        return
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        user32.GetClassLongPtrW.restype = ctypes.c_size_t
+        user32.GetClassLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.SetClassLongPtrW.restype = ctypes.c_size_t
+        user32.SetClassLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t]
+        gcl_style, redraw_flags = -26, 0x0001 | 0x0002          # GCL_STYLE, CS_VREDRAW | CS_HREDRAW
+        root.update_idletasks()
+        for hwnd in (int(root.wm_frame(), 16), root.winfo_id()):   # TkTopLevel wrapper, TkChild
+            style = user32.GetClassLongPtrW(hwnd, gcl_style)
+            if style & redraw_flags:
+                user32.SetClassLongPtrW(hwnd, gcl_style, style & ~redraw_flags)
+    except Exception:
+        pass  # purely a performance tweak; never block start-up
 
 
 def apply_theme(root):
@@ -178,6 +233,7 @@ def apply_theme(root):
     style = ttk.Style(root)
     style.theme_use('clam')
     root.configure(bg=CANVAS)
+    _stop_full_window_repaints(root)
     root.option_add('*TCombobox*Listbox.background', FIELD_BASE)
     root.option_add('*TCombobox*Listbox.foreground', TEXT)
     root.option_add('*TCombobox*Listbox.selectBackground', SELECT)
@@ -193,20 +249,18 @@ def apply_theme(root):
                     selectbackground=SELECT, selectforeground=TEXT, insertcolor=TEXT, font=body_font(10))
     style.map('.', foreground=[('disabled', DISABLED)])
 
-    # Parent-colour fills that every surface sits on.
-    for key, colour in (('canvas', CANVAS), ('card', CARD)):
-        style.element_create('Atlas.fill.' + key, 'image', images.solid(colour), sticky='nsew')
 
     # --- Primary container: the Shop by Type card ----------------------------------
     card_m = CARD_MARGINS
-    big = 140                                               # large enough for an even 34px blur
-    _states(style, 'Atlas.Card.border', images, images.surface('card', (big, big), card_m), [],
-            _nine(images, card_m, 14), tuple(px(m + 2) for m in card_m), (px(60), px(60)))
+    big = 400                                               # large centre = few tiles; even 34px blur
+    for fill, colour in (('canvas', CANVAS), ('card', CARD)):
+        _states(style, 'Atlas.Card.%s.border' % fill, images, images.surface('card', (big, big), card_m, on=colour), [],
+                _nine(images, card_m, 14), tuple(px(m + 2) for m in card_m), (px(60), px(60)))
     style.configure('TFrame', background=CARD)
     style.configure('Canvas.TFrame', background=CANVAS)
-    style.layout('Card.TFrame', _on('canvas', [('Atlas.Card.border', {'sticky': 'nswe'})]))
+    style.layout('Card.TFrame', _on('canvas', [('Atlas.Card.canvas.border', {'sticky': 'nswe'})]))
     for name, fill, colour in (('Step.TLabelframe', 'canvas', CANVAS), ('TLabelframe', 'card', CARD)):
-        style.layout(name, _on(fill, [('Atlas.Card.border', {'sticky': 'nswe'})]))
+        style.layout(name, _on(fill, [('Atlas.Card.%s.border' % fill, {'sticky': 'nswe'})]))
         style.configure(name, background=colour, borderwidth=0, labeloutside=True,
                         labelmargins=(px(card_m[0] + 2), 0, 0, 0))
         style.configure(name + '.Label', background=colour, foreground=GOLD, font=display_font(16, root))
@@ -227,20 +281,21 @@ def apply_theme(root):
 
     # --- Buttons: .btn (primary, metallic gold) and .btn.secondary (gold outline) ----
     btn_m = (4, 4, 4, 4)
-    btn_box = (64, 30)
+    btn_box = (240, 30)
     btn_border = (px(4 + 10), px(4 + 14), px(4 + 10), px(4 + 15))
     btn_pad = tuple(px(m + 1) for m in btn_m)
     for kind in ('primary', 'secondary'):
-        img = lambda suffix='': images.surface(kind + suffix, btn_box, btn_m)
-        _states(style, 'Atlas.%s.button' % kind, images, img(),
-                [('disabled', img('_disabled')), ('pressed', img('_pressed')), ('focus', 'active', img('_focus_hover')),
-                 ('focus', img('_focus')), ('active', img('_hover'))],
-                btn_border, btn_pad, (px(40), px(38)))
-    button_children = lambda kind: [('Atlas.%s.button' % kind, {'sticky': 'nswe', 'children': [
+        for fill, colour in (('canvas', CANVAS), ('card', CARD)):
+            img = lambda suffix='': images.surface(kind + suffix, btn_box, btn_m, on=colour)
+            _states(style, 'Atlas.%s.%s.button' % (kind, fill), images, img(),
+                    [('disabled', img('_disabled')), ('pressed', img('_pressed')), ('focus', 'active', img('_focus_hover')),
+                     ('focus', img('_focus')), ('active', img('_hover'))],
+                    btn_border, btn_pad, (px(40), px(38)))
+    button_children = lambda kind, fill: [('Atlas.%s.%s.button' % (kind, fill), {'sticky': 'nswe', 'children': [
         ('Button.padding', {'sticky': 'nswe', 'children': [('Button.label', {'sticky': 'nswe'})]})]})]
-    style.layout('TButton', _on('card', button_children('secondary')))
-    style.layout('Canvas.TButton', _on('canvas', button_children('secondary')))
-    style.layout('Gold.TButton', _on('card', button_children('primary')))
+    style.layout('TButton', _on('card', button_children('secondary', 'card')))
+    style.layout('Canvas.TButton', _on('canvas', button_children('secondary', 'canvas')))
+    style.layout('Gold.TButton', _on('card', button_children('primary', 'card')))
     style.configure('TButton', foreground=TEXT, padding=(px(10), px(4)), anchor='center', font=body_font(10, 'bold'))
     style.map('TButton', foreground=[('disabled', SOFT)])
     style.configure('Gold.TButton', foreground=CANVAS, font=body_font(10, 'bold'))
@@ -250,7 +305,7 @@ def apply_theme(root):
 
     # --- Fields: 8px radius, #333 edge, gradient fill, gold focus with glow --------
     fld_m = (3, 3, 3, 3)
-    fld_box = (60, 26)
+    fld_box = (320, 26)
     field_states = [('disabled', images.surface('field_disabled', fld_box, fld_m)),
                     ('focus', images.surface('field_focus', fld_box, fld_m))]
     _states(style, 'Atlas.field', images, images.surface('field', fld_box, fld_m), field_states,
@@ -285,21 +340,22 @@ def apply_theme(root):
 
     # --- Navigation tabs: app sidebar active state (#211a0d fill, #59431a edge, gold) --
     tab_m = (0, 0, 4, 0)
-    tab_box = (40, 30)
-    _states(style, 'Atlas.tab', images, images.surface('tab', tab_box, tab_m),
-            [('selected', images.surface('tab_selected', tab_box, tab_m)), ('active', images.surface('tab_hover', tab_box, tab_m))],
-            (px(10), px(14), px(14), px(15)), (px(1), px(1), px(5), px(1)), (px(24), px(30)))
-    tab_layout = [('Atlas.tab', {'sticky': 'nswe', 'children': [
+    tab_box = (160, 30)
+    for fill, colour in (('canvas', CANVAS), ('card', CARD)):
+        tab = lambda name: images.surface(name, tab_box, tab_m, on=colour)
+        _states(style, 'Atlas.tab.' + fill, images, tab('tab'), [('selected', tab('tab_selected')), ('active', tab('tab_hover'))],
+                (px(10), px(14), px(14), px(15)), (px(1), px(1), px(5), px(1)), (px(24), px(30)))
+    tab_layout = lambda fill: [('Atlas.tab.' + fill, {'sticky': 'nswe', 'children': [
         ('Notebook.padding', {'sticky': 'nswe', 'children': [('Notebook.label', {'sticky': 'nswe'})]})]})]
     for prefix, fill, colour in (('', 'canvas', CANVAS), ('Card.', 'card', CARD)):
         style.configure(prefix + 'TNotebook', background=colour, bordercolor=colour, lightcolor=colour, darkcolor=colour,
                         borderwidth=0, tabmargins=(0, 0, 0, px(8)))
-        style.layout(prefix + 'TNotebook.Tab', _on(fill, tab_layout))
+        style.layout(prefix + 'TNotebook.Tab', _on(fill, tab_layout(fill)))
         style.configure(prefix + 'TNotebook.Tab', foreground=MUTED, padding=(px(14), px(6)), font=body_font(10, 'bold'))
         style.map(prefix + 'TNotebook.Tab', foreground=[('selected', GOLD), ('active', TEXT)], expand=[('selected', (0, 0, 0, 0))])
 
     # --- Tables: .table-wrap (radius 10, #3a3324) with a gold header --------------
-    _states(style, 'Atlas.table', images, images.surface('table', (60, 60)), [],
+    _states(style, 'Atlas.table', images, images.surface('table', (400, 300)), [],
             (px(12),) * 4, (px(4),) * 4, (px(30), px(30)))
     style.layout('Treeview', _on('card', [('Atlas.table', {'sticky': 'nswe', 'children': [
         ('Treeview.padding', {'sticky': 'nswe', 'children': [('Treeview.treearea', {'sticky': 'nswe'})]})]})]))
@@ -310,12 +366,18 @@ def apply_theme(root):
     style.map('Treeview.Heading', background=[('active', GOLD_HOVER)])
 
     # --- Sliders: rounded field trough, metallic gold thumb -------------------------
-    trough = images.surface('trough', (40, 6), (0, 5, 0, 5))
+    trough = images.surface('trough', (400, 6), (0, 5, 0, 5))
     style.element_create('Atlas.Scale.trough', 'image', trough, border=(px(4), px(7), px(4), px(8)), sticky='ew')
     style.element_create('Atlas.Scale.slider', 'image', images.surface('thumb', (16, 16)),
                          ('active', images.surface('thumb_hover', (16, 16))), sticky='')
     style.layout('Horizontal.TScale', _on('card', [('Atlas.Scale.trough', {'sticky': 'nswe', 'children': [
         ('Atlas.Scale.slider', {'side': 'left', 'sticky': ''})]})]))
+
+    # Base fill colour per style; clam would otherwise remap background on hover.
+    for name, colour in _FILLS.items():
+        style.configure(name, background=colour, borderwidth=0, relief='flat')
+        if name != 'Treeview':
+            style.map(name, background=[('disabled', colour), ('!disabled', colour)])
 
     style.configure('TScrollbar', background='#262626', troughcolor=CARD, bordercolor=CARD, arrowcolor=SOFT,
                     lightcolor='#262626', darkcolor='#262626', gripcount=0)
@@ -327,15 +389,57 @@ def apply_theme(root):
     return style
 
 
+def throttle_resize(window, shell, delay=90):
+    """Keep a window's content at its last size while the window is being resized.
+
+    ``shell`` is placed to fill ``window``. When the window size changes, the shell
+    is frozen at its current size and only follows the window ``delay`` ms after the
+    last resize event, so dragging a window edge doesn't relayout and repaint every
+    card on each step. Moving the window never triggers a relayout.
+    """
+    shell.place(x=0, y=0, relwidth=1, relheight=1)
+    state = {'job': None}
+
+    def follow():
+        state['job'] = None
+        shell.place_configure(relwidth=1, relheight=1, width=0, height=0)
+
+    def on_configure(event):
+        if event.widget is not window:
+            return  # the toplevel's bindtag also sees every child's <Configure>
+        if shell.winfo_width() <= 1:
+            return  # not laid out yet (start-up): let it fill the window straight away
+        if (event.width, event.height) == (shell.winfo_width(), shell.winfo_height()) and state['job'] is None:
+            return
+        if state['job'] is None:
+            shell.place_configure(relwidth=0, relheight=0, width=shell.winfo_width(), height=shell.winfo_height())
+        else:
+            window.after_cancel(state['job'])
+        state['job'] = window.after(delay, follow)
+    window.bind('<Configure>', on_configure, add='+')
+    return shell
+
+
 def make_glint(parent, height=9):
     """The .glint section divider (gold gradient line with glow) as a resizing canvas."""
     canvas = tk.Canvas(parent, height=height, bg=CANVAS, highlightthickness=0, borderwidth=0)
 
-    def redraw(event):
-        canvas._img = ImageTk.PhotoImage(glint(event.width, height), master=canvas)
+    def redraw():
+        canvas._timer = None
+        width = canvas.winfo_width()
+        if width < 2 or width == getattr(canvas, '_width', None):
+            return
+        canvas._width = width
+        canvas._img = ImageTk.PhotoImage(glint(width, height), master=canvas)
         canvas.delete('all')
         canvas.create_image(0, 0, anchor='nw', image=canvas._img)
-    canvas.bind('<Configure>', redraw)
+
+    def schedule(event):
+        # Debounced: rebuilding the gradient on every resize event would stall dragging.
+        if getattr(canvas, '_timer', None):
+            canvas.after_cancel(canvas._timer)
+        canvas._timer = canvas.after(120, redraw)
+    canvas.bind('<Configure>', schedule)
     return canvas
 
 

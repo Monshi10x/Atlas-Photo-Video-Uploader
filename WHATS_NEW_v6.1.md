@@ -48,6 +48,24 @@ Tk can't draw CSS borders, radii or shadows directly. `theme_render.py` renders 
 - The Shopify search results list only appears once a search returns products.
 - On tall screens the window opens up to 1250 px high (it was always 1050 px), so the photo list and preview get room.
 
+### Rendering performance
+
+| Measured on a 1480×1250 window | Before | Now |
+|---|---|---|
+| Start-up (build + first paint) | ~21 s | ~1.7 s |
+| Each step while dragging the window edge | 15–23 s | ~4 ms |
+| Relayout after the drag stops | — | ~0.2 s (once, 90 ms after release) |
+| Switching tabs | 6.5 s | ~0.13 s |
+
+Before 6.1, resizing `main` already took about 0.25 s per step. The causes and fixes:
+
+- **Tiny tiled fill.** The parent-colour fill under every widget was a 4×4 image, and ttk tiles images, so each repaint drew tens of thousands of tiles. It's now a native solid fill.
+- **Alpha blending.** Surface images had semi-transparent pixels, which Tk blends in software over their whole area. They're now flattened onto their known background (canvas or card) and fully opaque, and rendered large enough that stretching needs few tiles.
+- **Full-window repaints.** Tk's Windows window classes use `CS_HREDRAW | CS_VREDRAW`, so every resize repainted every widget, even unchanged ones. The theme clears those two class flags. Widgets that do change size still redraw themselves.
+- **Relayout during drags.** While a window edge is dragged, the content holds its last size and relayouts once 90 ms after the drag stops (`theme.throttle_resize`), so dragging stays smooth.
+
+The remaining start-up time is mostly loading OpenCV, SciPy and NumPy (~0.7 s).
+
 ### Remaining deviations from the reference
 
 | Reference | In this app |

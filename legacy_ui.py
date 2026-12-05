@@ -6,7 +6,7 @@ from dataclasses import asdict, fields
 from PIL import Image, ImageTk, ImageOps
 from core import Settings, SUPPORTED, load_image, render, choose_local, choose_ai, export_batch
 from shopify_api import Shopify, request_access_token
-from theme import apply_theme, make_glint, CANVAS
+from theme import apply_theme, make_glint, throttle_resize, CANVAS
 
 DATA=Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.config')))/'AtlasPhotoStudio'
 DATA.mkdir(parents=True,exist_ok=True)
@@ -25,17 +25,19 @@ class App(tk.Tk):
         self.client_id=tk.StringVar(); self.client_secret=tk.StringVar(); self.token=tk.StringVar(); self.ai_key=tk.StringVar(); self.search=tk.StringVar(); self.selected=tk.BooleanVar(value=True)
         self.load_secrets()
         apply_theme(self)
+        # Everything lives in one shell frame so window resizing can be throttled (theme.throttle_resize).
+        shell=self.shell=ttk.Frame(self,style='Canvas.TFrame'); throttle_resize(self,shell)
         # Compact application header (Atlas Design System v1.2: no marketing hero in working screens).
-        header=self.header=ttk.Frame(self,padding=(20,6),style='Canvas.TFrame'); header.pack(fill='x')
+        header=self.header=ttk.Frame(shell,padding=(20,6),style='Canvas.TFrame'); header.pack(fill='x')
         ttk.Label(header,text='ATLAS TOOLS',style='Brand.TLabel').pack(side='left')
         ttk.Label(header,text='PHOTO & VIDEO STUDIO',style='Product.TLabel').pack(side='left',padx=16)
         ttk.Label(header,text='PREPARE  /  REVIEW  /  PUBLISH',style='Canvas.TLabel').pack(side='right')
-        make_glint(self).pack(fill='x',padx=16,pady=(0,8))
-        tabs=ttk.Notebook(self); tabs.pack(fill='both',expand=True,padx=16,pady=(0,10))
+        make_glint(shell).pack(fill='x',padx=16,pady=(0,8))
+        tabs=ttk.Notebook(shell); tabs.pack(fill='both',expand=True,padx=16,pady=(0,10))
         self.work=ttk.Frame(tabs,padding=14,style='Canvas.TFrame'); conn_outer=ttk.Frame(tabs,style='Canvas.TFrame'); conn_canvas=tk.Canvas(conn_outer,bg=CANVAS,highlightthickness=0); conn_scroll=ttk.Scrollbar(conn_outer,orient='vertical',command=conn_canvas.yview); conn_canvas.configure(yscrollcommand=conn_scroll.set); conn_scroll.pack(side='right',fill='y'); conn_canvas.pack(side='left',fill='both',expand=True); self.conn=ttk.Frame(conn_canvas,padding=24,style='Canvas.TFrame'); conn_window=conn_canvas.create_window((0,0),window=self.conn,anchor='nw'); self.conn.bind('<Configure>',lambda e:conn_canvas.configure(scrollregion=conn_canvas.bbox('all'))); conn_canvas.bind('<Configure>',lambda e:conn_canvas.itemconfigure(conn_window,width=e.width))
         tabs.add(self.work,text='Photo workspace'); tabs.add(conn_outer,text='Connections & setup')
         self.build_workspace(); self.build_connections()
-        ttk.Label(self,textvariable=self.status,padding=(20,10),style='Status.TLabel').pack(fill='x')
+        self.status_label=ttk.Label(shell,textvariable=self.status,padding=(20,10),style='Status.TLabel'); self.status_label.pack(fill='x')
         self.after(100,self.pump); self.after(2500,self.poll_watch)
         self.protocol('WM_DELETE_WINDOW',self.close)
     def load_secrets(self):
