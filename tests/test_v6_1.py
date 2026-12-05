@@ -460,5 +460,39 @@ class VideoNamingTests(unittest.TestCase):
         self.assertIn('sidecar_dir', inspect.signature(colour_video.export_colour_loop).parameters)
 
 
+class VideoProportionTests(unittest.TestCase):
+    def test_largest_ratio_box(self):
+        from crop_geometry import largest_ratio_box
+        self.assertEqual(largest_ratio_box((1920, 1080), 1), (420, 0, 1080, 1080))
+        self.assertEqual(largest_ratio_box((1920, 1080), 4), (0, 300, 1920, 480))
+        self.assertEqual(largest_ratio_box((1920, 1080), 9 / 16), (656, 0, 608, 1080))
+        self.assertEqual(largest_ratio_box((1920, 1080), None), (0, 0, 1920, 1080))
+        # Centred on the current crop where it fits, clamped inside the frame.
+        self.assertEqual(largest_ratio_box((1920, 1080), 1, (1800, 540)), (840, 0, 1080, 1080))
+        for ratio in (1, 16 / 9, 4, 4 / 5, 3):
+            x, y, w, h = largest_ratio_box((1918, 1078), ratio)
+            self.assertEqual((w % 2, h % 2), (0, 0)); self.assertLessEqual(x + w, 1918); self.assertLessEqual(y + h, 1078)
+
+    def test_logo_box_follows_corner(self):
+        from colour_video import logo_box
+        self.assertEqual(logo_box((1000, 250), (200, 100), 20, 24, 24, 'Top left'), (24, 24, 200, 100))
+        self.assertEqual(logo_box((1000, 250), (200, 100), 20, 24, 24, 'Bottom right'), (776, 126, 200, 100))
+        self.assertEqual(logo_box((1000, 250), (200, 100), 20, 0, 0, 'Centre'), (400, 75, 200, 100))
+        # A logo taller than a 4:1 banner is fitted to its height.
+        self.assertEqual(logo_box((1000, 250), (100, 200), 50, 0, 0, 'Top right'), (875, 0, 125, 250))
+
+    def test_preview_and_export_place_the_logo_alike(self):
+        import video_ui
+        with tempfile.TemporaryDirectory() as tmp:
+            logo = Path(tmp) / 'logo.png'; Image.new('RGBA', (40, 20), (255, 0, 0, 255)).save(logo)
+            clip = mock.Mock(size=(400, 400)); del clip.preview_rgba; del clip.alpha_proxy
+            clip.preview_frame.return_value = Image.new('RGB', (400, 400), (0, 0, 0))
+            params = {'crop': (0, 100, 400, 100), 'colour': None,
+                      'logo': {'path': str(logo), 'edge': 400, 'width': 10, 'x': 10, 'y': 10, 'opacity': 100, 'corner': 'Bottom right'}}
+            im = np.asarray(video_ui.render_frame(clip, 0, params))
+            ys, xs = np.nonzero(im[:, :, 0] > 128)
+            self.assertEqual((xs.min(), xs.max(), ys.min(), ys.max()), (350, 389, 70, 89))
+
+
 if __name__ == '__main__':
     unittest.main()

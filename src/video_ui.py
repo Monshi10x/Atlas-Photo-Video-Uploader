@@ -11,6 +11,12 @@ from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageTk, ImageChops
 from video_core import VideoClip
 from core import load_proxy
+from crop_geometry import largest_ratio_box
+from colour_video import LOGO_CORNERS
+
+# Step 4 output proportions (width / height). Free keeps the crop as typed.
+PROPORTIONS = {'Free': None, '1:1 Square': 1, '16:9 Wide': 16 / 9, '9:16 Tall': 9 / 16, '4:3': 4 / 3, '3:4': 3 / 4,
+               '4:5 Portrait': 4 / 5, '2:1': 2, '3:1': 3, '4:1 Banner': 4}
 from theme import GOLD, CARD, CANVAS, style_canvas, card_padding
 
 PREVIEW_EDGE = 720          # long side of the preview frame cache (decoded in the background)
@@ -55,11 +61,10 @@ def render_frame(clip, index, params, box=None):
     logo = params.get('logo')
     if logo and crop:
         cw, ch = crop[2], crop[3]
+        from colour_video import logo_box
         mark = load_proxy(logo['path']); mark = mark.crop(mark.getbbox())
         sc = min(1, logo['edge'] / max(cw, ch)); ow = max(2, int(cw * sc) // 2 * 2); oh = max(2, int(ch * sc) // 2 * 2)
-        lw = max(1, round(ow * logo['width'] / 100)); lh = max(1, round(mark.height * lw / mark.width))
-        if lh > oh: lw = max(1, round(lw * oh / lh)); lh = oh
-        lx = max(0, min(ow - lw, logo['x'])); ly = max(0, min(oh - lh, logo['y']))
+        lx, ly, lw, lh = logo_box((ow, oh), mark.size, logo['width'], logo['x'], logo['y'], logo.get('corner', 'Top left'))
         mark = mark.resize((max(1, round(lw * im.width / ow)), max(1, round(lh * im.height / oh))))
         opacity = logo['opacity']; mark.putalpha(mark.getchannel('A').point(lambda a: round(a * max(0, min(100, opacity)) / 100)))
         im = im.convert('RGBA'); im.alpha_composite(mark, (round(lx * im.width / ow), round(ly * im.height / oh)))
@@ -110,6 +115,9 @@ class VideoPanel(ttk.Frame):
         self.logo_on = tk.BooleanVar(value=True); self.logo_x = tk.StringVar(value='24'); self.logo_y = tk.StringVar(value='24')
         self.logo_width = tk.StringVar(value='18'); self.opacity = tk.StringVar(value='100'); self.edge = tk.StringVar(value='1080')
         self.crop = {k: tk.StringVar(value='0') for k in ('X', 'Y', 'Width', 'Height')}
+        saved = self.load_export_settings()
+        self.proportion = tk.StringVar(value=saved.get('proportion') if saved.get('proportion') in PROPORTIONS else 'Free')
+        self.logo_corner = tk.StringVar(value=saved.get('logo_corner') or 'Top left')
         self.info = tk.StringVar(value='Open a rotating product video. Analysis and export run locally.')
         self.stage = tk.StringVar(value=STAGES[0]); self.view_mode = tk.StringVar(value='join'); self.frame_no = tk.IntVar(value=0)
         self.step1_controls = []
@@ -159,14 +167,22 @@ class VideoPanel(ttk.Frame):
 
         # STEP 4 ---------------------------------------------------------------------------
         out = self.group(steps, 'STEP 4 / CROP, BRAND & EXPORT'); out.pack(fill='x', padx=(0, 6))
+        row = ttk.Frame(out); row.pack(fill='x', pady=4)
+        ttk.Label(row, text='Proportion').pack(side='left', padx=(0, 4))
+        box = ttk.Combobox(row, textvariable=self.proportion, values=list(PROPORTIONS), state='readonly', width=12); box.pack(side='left', padx=(0, 12))
+        box.bind('<<ComboboxSelected>>', lambda e: self.change_proportion())
+        ttk.Label(row, text='Output long edge px').pack(side='left', padx=(0, 4)); ttk.Entry(row, textvariable=self.edge, width=6).pack(side='left')
         row = ttk.Frame(out); row.pack(fill='x', pady=4); ttk.Label(row, text='Crop px').pack(side='left', padx=(0, 8))
         for key, var in self.crop.items():
-            ttk.Label(row, text=key).pack(side='left', padx=(0, 4)); ttk.Entry(row, textvariable=var, width=5).pack(side='left', padx=(0, 8))
+            ttk.Label(row, text=key).pack(side='left', padx=(0, 4)); entry = ttk.Entry(row, textvariable=var, width=5); entry.pack(side='left', padx=(0, 8))
+            if key in ('Width', 'Height'):
+                for event in ('<FocusOut>', '<Return>'): entry.bind(event, lambda e, k=key: self.keep_proportion(k))
         ttk.Button(row, text='Reset', command=self.reset_crop).pack(side='left')
         row = ttk.Frame(out); row.pack(fill='x', pady=4)
-        ttk.Label(row, text='Output edge px').pack(side='left', padx=(0, 4)); ttk.Entry(row, textvariable=self.edge, width=6).pack(side='left', padx=(0, 12))
-        ttk.Checkbutton(row, text='Atlas logo', variable=self.logo_on, command=self.redraw).pack(side='left')
-        for label, var in [('X', self.logo_x), ('Y', self.logo_y), ('Width %', self.logo_width), ('Opacity %', self.opacity)]:
+        ttk.Checkbutton(row, text='Atlas logo', variable=self.logo_on, command=self.redraw).pack(side='left', padx=(0, 8))
+        corner = ttk.Combobox(row, textvariable=self.logo_corner, values=LOGO_CORNERS, state='readonly', width=12); corner.pack(side='left')
+        corner.bind('<<ComboboxSelected>>', lambda e: (self.save_export_settings(), self.redraw()))
+        for label, var in [('Margin X', self.logo_x), ('Margin Y', self.logo_y), ('Width %', self.logo_width), ('Opacity %', self.opacity)]:
             ttk.Label(row, text=label).pack(side='left', padx=(8, 4)); ttk.Entry(row, textvariable=var, width=5).pack(side='left')
         self.export_note = ttk.Label(out, text='', style='Muted.TLabel', wraplength=640); self.export_note.pack(anchor='w', pady=4)
         row = ttk.Frame(out); row.pack(fill='x', pady=5)
@@ -359,9 +375,51 @@ class VideoPanel(ttk.Frame):
 
     # --- Preview -----------------------------------------------------------------------------
     def reset_crop(self, clip=None):
+        """Largest centred crop of the chosen proportion (the whole frame for Free)."""
         clip = clip or self.export_clip()
-        if clip:
-            for key, v in zip(('X', 'Y', 'Width', 'Height'), (0, 0, *clip.size)): self.crop[key].set(str(v))
+        if clip: self.set_crop(largest_ratio_box(clip.size, PROPORTIONS.get(self.proportion.get())))
+
+    def set_crop(self, box):
+        for key, v in zip(('X', 'Y', 'Width', 'Height'), box): self.crop[key].set(str(int(v)))
+
+    def current_crop(self):
+        try: return tuple(int(self.crop[k].get()) for k in ('X', 'Y', 'Width', 'Height'))
+        except ValueError: return None
+
+    def change_proportion(self):
+        """New proportion: the largest crop of it, centred where the current crop is."""
+        self.save_export_settings(); clip = self.export_clip()
+        if clip is None: return
+        crop = self.current_crop(); w, h = clip.size
+        centre = (crop[0] + crop[2] / 2, crop[1] + crop[3] / 2) if crop and crop[2] > 0 and crop[3] > 0 else (w / 2, h / 2)
+        self.set_crop(largest_ratio_box(clip.size, PROPORTIONS.get(self.proportion.get()), centre))
+
+    def keep_proportion(self, changed):
+        """After Width or Height is typed, set the other side to keep the proportion (shrunk to fit)."""
+        ratio = PROPORTIONS.get(self.proportion.get()); clip = self.export_clip(); crop = self.current_crop()
+        if not ratio or clip is None or crop is None: return
+        w, h = clip.size; x, y, cw, ch = crop
+        x = max(0, min(w - 2, x)); y = max(0, min(h - 2, y))
+        if changed == 'Width': ch = cw / ratio
+        else: cw = ch * ratio
+        scale = min(1, (w - x) / max(1, cw), (h - y) / max(1, ch)); cw = max(2, int(cw * scale) // 2 * 2); ch = max(2, int(ch * scale) // 2 * 2)
+        self.set_crop((x, y, cw, ch))
+
+    def load_export_settings(self):
+        try:
+            from legacy_ui import DATA
+            import json
+            data = json.loads((DATA / 'video-export.json').read_text(encoding='utf-8'))
+            return data if isinstance(data, dict) else {}
+        except Exception: return {}
+
+    def save_export_settings(self):
+        """Remember the proportion and logo corner for next time."""
+        try:
+            from legacy_ui import DATA
+            import json
+            (DATA / 'video-export.json').write_text(json.dumps({'proportion': self.proportion.get(), 'logo_corner': self.logo_corner.get()}), encoding='utf-8')
+        except OSError: pass
 
     def schedule_compare(self):
         if hasattr(self, 'compare_id'):
@@ -382,7 +440,8 @@ class VideoPanel(ttk.Frame):
             if validate(recipe) != DEFAULT: params['colour'] = recipe
             if self.logo_on.get() and Path(self.app.vars['logo_path'].get()).is_file():
                 params['logo'] = {'path': self.app.vars['logo_path'].get(), 'edge': int(self.edge.get()), 'width': float(self.logo_width.get()),
-                                  'x': int(self.logo_x.get()), 'y': int(self.logo_y.get()), 'opacity': float(self.opacity.get())}
+                                  'x': int(self.logo_x.get()), 'y': int(self.logo_y.get()), 'opacity': float(self.opacity.get()),
+                                  'corner': self.logo_corner.get()}
         except (ValueError, TypeError):
             pass
         return params
@@ -514,7 +573,8 @@ class VideoPanel(ttk.Frame):
         if not str(settings.output_dir).strip(): raise ValueError('Choose an export folder in Photo workspace first.')
         transparent = bool(getattr(clip, 'effects', None) and clip.effects.remove_background and clip.effects.background == 'transparent')
         recipe = self.app.vars['colour_json'].get()
-        signature = repr((id(clip), a, b, crop, edge, logo, lw, lx, ly, opacity, recipe, product, settings.filename_blocks,
+        corner = self.logo_corner.get()
+        signature = repr((id(clip), a, b, crop, edge, logo, lw, lx, ly, opacity, corner, recipe, product, settings.filename_blocks,
                           settings.alt_blocks, settings.separator, settings.output_dir))
 
         def work():
@@ -523,7 +583,7 @@ class VideoPanel(ttk.Frame):
             from colour_video import export_colour_loop
             dest, alt, sidecars = video_destination(settings, product, '.mov' if transparent else '.mp4')
             info = export_colour_loop(clip, a, b, dest, recipe, crop, edge, logo, lw, lx, ly, opacity,
-                                      progress=lambda m: self.app.events.put(('log', m)), sidecar_dir=sidecars)
+                                      progress=lambda m: self.app.events.put(('log', m)), sidecar_dir=sidecars, logo_corner=corner)
             digest = hashlib.sha256()
             with open(dest, 'rb') as f:
                 for chunk in iter(lambda: f.read(1 << 20), b''): digest.update(chunk)

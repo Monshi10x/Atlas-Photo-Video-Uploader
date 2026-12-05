@@ -30,3 +30,15 @@ def resize_corner(box,corner,point,size,ratio=None):
     else:bw=min(bw,maxw);bh=min(bh,maxh)
     px=fx+sx*bw;py=fy+sy*bh
     return [min(px,fx),min(py,fy),max(px,fx),max(py,fy)]
+
+def largest_ratio_box(size,ratio,centre=None):
+    """Largest (x, y, w, h) box of ``ratio`` (w/h) inside ``size``, centred on ``centre``
+    where it fits. Even width and height (video encoders need them). No ratio: the whole frame."""
+    w,h=size
+    if not ratio:return (0,0,w,h)
+    if w/h>ratio:bh=h;bw=h*ratio
+    else:bw=w;bh=w/ratio
+    bw=max(2,min(w,int(round(bw))//2*2));bh=max(2,min(h,int(round(bh))//2*2))
+    cx,cy=centre or (w/2,h/2)
+    x=int(round(max(0,min(w-bw,cx-bw/2))));y=int(round(max(0,min(h-bh,cy-bh/2))))
+    return (x,y,bw,bh)

@@ -7,7 +7,25 @@ from PIL import Image
 ffmpeg = lazy_module('imageio_ffmpeg')
 from colour import validate,apply_colour,write_preset,payload
 
-def export_colour_loop(clip,start,end,destination,recipe,crop=None,edge=1080,logo_path='',logo_width=18,logo_x=0,logo_y=0,opacity=100,progress=lambda text:None,sidecar_dir=None):
+LOGO_CORNERS=('Top left','Top right','Bottom left','Bottom right','Centre')
+
+def logo_box(out_size,mark_size,width_pct,margin_x,margin_y,corner='Top left'):
+ """(x, y, w, h) of the logo on an output frame of ``out_size``.
+
+ The logo is ``width_pct`` % of the output width (fitted to the height on very wide
+ frames such as 4:1), and sits ``margin_x``/``margin_y`` px in from ``corner``, so it
+ keeps its place whatever the proportion. Shared by the preview and the export."""
+ ow,oh=out_size;mw,mh=mark_size
+ lw=max(1,round(ow*float(width_pct)/100));lh=max(1,round(mh*lw/mw))
+ if lh>oh:lw=max(1,round(lw*oh/lh));lh=oh
+ mx=int(margin_x);my=int(margin_y)
+ if corner=='Centre':x=(ow-lw)//2+mx;y=(oh-lh)//2+my
+ else:
+  x=ow-lw-mx if corner.endswith('right') else mx
+  y=oh-lh-my if corner.startswith('Bottom') else my
+ return max(0,min(ow-lw,x)),max(0,min(oh-lh,y)),lw,lh
+
+def export_colour_loop(clip,start,end,destination,recipe,crop=None,edge=1080,logo_path='',logo_width=18,logo_x=0,logo_y=0,opacity=100,progress=lambda text:None,sidecar_dir=None,logo_corner='Top left'):
  """``sidecar_dir`` holds the .colour.json and .loop.json files (default: next to the video)."""
  from core import load_image
  recipe=validate(recipe);clip.validate_bounds(start,end);dest=Path(destination)
@@ -26,10 +44,9 @@ def export_colour_loop(clip,start,end,destination,recipe,crop=None,edge=1080,log
   if not 1<=logo_width<=95 or not 0<=opacity<=100:raise ValueError('Invalid logo settings.')
   logo=load_image(logo_path);box=logo.getbbox()
   if not box:raise ValueError('Logo is empty.')
-  logo=logo.crop(box);lw=max(1,round(ow*logo_width/100));lh=max(1,round(logo.height*lw/logo.width))
-  if lh>oh:lw=max(1,round(lw*oh/lh));lh=oh
+  if logo_corner not in LOGO_CORNERS:raise ValueError('Choose a logo corner.')
+  logo=logo.crop(box);lx,ly,lw,lh=logo_box((ow,oh),logo.size,logo_width,logo_x,logo_y,logo_corner)
   logo=logo.resize((lw,lh),Image.Resampling.LANCZOS);logo.putalpha(logo.getchannel('A').point(lambda a:round(a*opacity/100)))
-  lx=max(0,min(ow-lw,int(logo_x)));ly=max(0,min(oh-lh,int(logo_y)))
  count=end-start;dest.parent.mkdir(parents=True,exist_ok=True)
  with tempfile.TemporaryDirectory(prefix='atlas-colour-export-') as tmp:
   path=Path(tmp)/('render'+ext)
@@ -52,6 +69,6 @@ def export_colour_loop(clip,start,end,destination,recipe,crop=None,edge=1080,log
   if preset.exists() or report.exists():raise ValueError('A settings sidecar already exists for this name; choose another filename.')
   with dest.open('xb') as out,path.open('rb') as source:shutil.copyfileobj(source,out)
  write_preset(preset,recipe)
- info={'file':str(dest),'source':getattr(clip,'original_source',clip.path),'start_frame':start,'matching_return_frame_excluded':end,'output_frames':count,'fps':clip.fps,'duration_seconds':count/clip.fps,'output_size':[ow,oh],'crop_source_pixels':[x,y,cw,ch],'bytes':dest.stat().st_size,'transparent':transparent,'audio':'removed','colour':payload(recipe),'effects':getattr(clip,'effect_report',None)}
+ info={'file':str(dest),'source':getattr(clip,'original_source',clip.path),'start_frame':start,'matching_return_frame_excluded':end,'output_frames':count,'fps':clip.fps,'duration_seconds':count/clip.fps,'output_size':[ow,oh],'crop_source_pixels':[x,y,cw,ch],'logo_corner':logo_corner if logo_path else None,'bytes':dest.stat().st_size,'transparent':transparent,'audio':'removed','colour':payload(recipe),'effects':getattr(clip,'effect_report',None)}
  with report.open('x',encoding='utf-8') as out:json.dump(info,out,indent=2)
  return info

@@ -35,6 +35,19 @@ Step 4 of the video loop studio now names and uploads the video the same way as 
   - The same upload ledger as the photos prevents duplicate uploads.
 - **Transparent exports:** these upload as ProRes `.mov`. Shopify transcodes uploaded videos, so the transparency isn't kept on the storefront. For Shopify, a solid background colour in step 3 is the better choice.
 
+## Video proportions and logo corner
+
+Step 4 has a **Proportion** choice: Free, 1:1 Square, 16:9 Wide, 9:16 Tall, 4:3, 3:4, 4:5 Portrait, 2:1, 3:1 and 4:1 Banner.
+
+- **Crop:** choosing a proportion sets the crop to the largest box of that shape, centred where the current crop is. You can still move it with X / Y.
+- **Typing a size:** with a proportion chosen, typing a Width (or Height) sets the other side to match when you press Enter or leave the box. **Reset** goes back to the largest centred crop of the proportion.
+- **Output size:** "Output long edge px" sets the longest side, e.g. 1080 gives 1080 × 1080 for Square and 1080 × 270 for 4:1. The app never upscales past the crop size.
+- **Logo corner:** a new corner choice (Top left, Top right, Bottom left, Bottom right, Centre) places the logo in relation to the cropped frame.
+  - X / Y are now margins in from that corner.
+  - Width % is a percentage of the output width. On very wide frames such as 4:1, the logo is shrunk to fit the height.
+  - The preview and the export use the same placement code.
+- The proportion and logo corner are remembered between sessions. The default, Free with the logo top left, works exactly as before.
+
 ## Connect Shopify
 
 Step 01 (*Match the Shopify product*) shows a green **Connect Shopify** button whenever there's no valid 24-hour access token.
