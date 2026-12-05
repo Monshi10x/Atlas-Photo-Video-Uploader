@@ -85,6 +85,7 @@ def remove_background_clip(clip, s, progress=lambda text: None, preview_edge=720
     ratio = min(1, preview_edge / max(ow, oh)); preview_size = (max(2, round(ow * ratio)), max(2, round(oh * ratio)))
     alpha_preview = Path(cache.name) / 'alpha-preview.rgba'
     name = ENGINES[s.engine].split(' (')[0]
+    from core import ai_device
     gen = ffmpeg.read_frames(clip.path, pix_fmt='rgb24', output_params=['-vf', f'fps={clip.fps:.8f},scale={ow}:{oh}', '-an']); next(gen)
     writer = ffmpeg.write_frames(str(path), (ow, oh), pix_fmt_in='rgba', pix_fmt_out=pix, fps=clip.fps, codec=codec,
                                  quality=None, macro_block_size=1, output_params=params); writer.send(None)
@@ -96,7 +97,9 @@ def remove_background_clip(clip, s, progress=lambda text: None, preview_edge=720
         rgba = _composite(rgb, mask, s)
         if preview_file: preview_file.write(cv2.resize(rgba, preview_size, interpolation=cv2.INTER_AREA).tobytes())
         writer.send(rgba.tobytes()); count += 1
-        if count % max(1, round(clip.fps / 2)) == 0: progress(f'Step 3 ({name}): {count}/{clip.count} frames')
+        if count % max(1, round(clip.fps / 2)) == 0:
+            device = ai_device(s.engine)
+            progress(f'Step 3 ({name}' + (f', {device}' if device else '') + f'): {count}/{clip.count} frames')
 
     try:
         for i, data in enumerate(gen):

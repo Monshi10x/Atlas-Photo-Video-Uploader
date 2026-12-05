@@ -652,5 +652,53 @@ class ContainerStyleTests(unittest.TestCase):
         self.assertGreater(im.getpixel((6 + 100 + 6, 3 + 60 + 6))[3], im.getpixel((2, 1))[3])   # shadow falls right/below
 
 
+class GpuTests(unittest.TestCase):
+    """AI background removal uses DirectML when it works, and always falls back to the CPU."""
+
+    def test_cpu_override(self):
+        with mock.patch.dict('os.environ', {'ATLAS_AI_DEVICE': 'cpu'}):
+            self.assertIsNone(core._gpu_session('isnet-general-use'))
+
+    def test_no_directml(self):
+        import onnxruntime
+        with mock.patch.dict('os.environ', {'ATLAS_AI_DEVICE': ''}), \
+             mock.patch.object(onnxruntime, 'get_available_providers', return_value=['CPUExecutionProvider']):
+            self.assertIsNone(core._gpu_session('isnet-general-use'))
+
+    def test_gpu_failure_falls_back(self):
+        import onnxruntime
+        from rembg import sessions
+
+        def broken(*a, **k): raise RuntimeError('DmlFusedNode failed')
+        fake = mock.Mock(); fake.name.return_value = 'isnet-general-use'; fake.side_effect = broken
+        with mock.patch.dict('os.environ', {'ATLAS_AI_DEVICE': ''}), \
+             mock.patch.object(onnxruntime, 'get_available_providers', return_value=['DmlExecutionProvider', 'CPUExecutionProvider']), \
+             mock.patch.object(sessions, 'sessions_class', [fake]):
+            self.assertIsNone(core._gpu_session('isnet-general-use'))
+
+    def test_birefnet_runs_unoptimised_on_gpu(self):
+        import onnxruntime
+        from rembg import sessions
+        seen = {}
+
+        def make(model, opts, providers):
+            seen['level'] = opts.graph_optimization_level; seen['providers'] = providers
+            inner = mock.Mock(); inner.get_providers.return_value = ['DmlExecutionProvider', 'CPUExecutionProvider']
+            inner.get_inputs.return_value = [mock.Mock(shape=[1, 3, 8, 8])]
+            return mock.Mock(inner_session=inner)
+        fake = mock.Mock(side_effect=make); fake.name.return_value = 'birefnet-general'
+        with mock.patch.dict('os.environ', {'ATLAS_AI_DEVICE': ''}), \
+             mock.patch.object(onnxruntime, 'get_available_providers', return_value=['DmlExecutionProvider', 'CPUExecutionProvider']), \
+             mock.patch.object(sessions, 'sessions_class', [fake]):
+            self.assertIsNotNone(core._gpu_session('birefnet-general'))
+        self.assertEqual(seen['level'], onnxruntime.GraphOptimizationLevel.ORT_DISABLE_ALL)
+        self.assertEqual(seen['providers'][0], 'DmlExecutionProvider')
+
+    def test_device_unknown_until_loaded(self):
+        self.assertIsNone(core.ai_device('colour_key'))
+        with mock.patch.object(core, '_loaded_models', set()):
+            self.assertIsNone(core.ai_device('ai_fast'))
+
+
 if __name__ == '__main__':
     unittest.main()

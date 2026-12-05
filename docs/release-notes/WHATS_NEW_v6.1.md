@@ -72,6 +72,23 @@ These buttons render one item through the real export pipeline at final quality 
 - **Preview One Finished Frame (video preview card):** the frame typed in the **Frame** box next to it, at the export size, with crop, grade and logo. The box only accepts frames that exist (0 to the last frame) and follows the scrubber. If background removal is ticked but step 3 isn't applied yet, or its settings have changed, the step 3 settings are tried on that frame.
 - **Apply Step 3 to Frame (video step 3):** background removal on the chosen frame only, at the full working resolution, uncropped, with no grade or logo, so the cutout edge itself can be judged. It shares the Frame box with the preview card. Use it to settle the settings before **Apply step 3** runs them on every frame. Apply step 3 asks for confirmation when the current settings haven't been checked on a frame, and step 3's status shows the last frame checked.
 
+## AI background removal on the graphics card (DirectML)
+
+The AI background models (photo background removal, Colour Studio previews and video step 3) now run on the graphics card through DirectML, which works with any recent Windows graphics card and needs no extra drivers. If the card can't run a model, the app falls back to the CPU automatically: it tests the GPU with a warm-up run when the model loads, so a failure never reaches a real frame.
+
+- **Step 3's progress** shows which one is in use, e.g. `Step 3 (Fast AI, GPU): 30/120 frames`.
+- **Measured on a GTX 1070 Ti / i7-8700K**, full step 3 on a 30-frame 1920×1088 clip, including loading the model:
+
+  | Engine | CPU | GPU |
+  |---|---|---|
+  | Fast AI (ISNet) | 1.19 s/frame | 0.46 s/frame (2.6×) |
+  | Quality AI (BiRefNet) | 13.3 s/frame | 7.8 s/frame (1.7×) |
+
+  The model alone is about 11× (ISNet) and 2.8× (BiRefNet) faster on the GPU. Fast AI's remaining time is mostly reading, compositing and encoding the frames. GPU and CPU output matched (at most 2/255 difference on any pixel).
+- **Package:** `onnxruntime-directml` 1.22.0 replaces `onnxruntime` on Windows. START.bat removes the old CPU package on the next start, since the two share files. 1.22.0 is pinned because 1.23.0 can't load BiRefNet, and 1.20.1 ran BiRefNet barely faster than the CPU.
+- **BiRefNet runs with graph optimisations off** on the GPU. With them on, DirectML fails at a fused node.
+- **To force the CPU** (for troubleshooting), set the environment variable `ATLAS_AI_DEVICE=cpu` before starting the app.
+
 ## Progress bar and Reset
 
 **Progress bar:** while a job runs, a green progress bar appears at the right of the status line whenever the status shows a count (`120/457 frames`, `3 / 12 seconds`) or a percentage (`85 %`), with the percentage beside it. When a message holds several, the last one is used. It disappears when the job finishes.

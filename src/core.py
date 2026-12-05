@@ -140,21 +140,56 @@ def remove_white(im, threshold=235, feather=15):
     arr[:,:,:3]=rgb.astype(np.uint8);arr[:,:,3]=(arr[:,:,3]*a).astype(np.uint8)
     return Image.fromarray(arr)
 
+AI_MODELS={'ai_quality':'birefnet-general','ai_fast':'isnet-general-use'}
+
+def _gpu_session(model):
+    """The model on the graphics card through DirectML, or None (no DirectML, or it fails).
+
+    BiRefNet runs with graph optimisations off on DirectML: with them on, onnxruntime-directml
+    1.22 fuses nodes the GPU then fails to run. A warm-up run catches any other GPU failure
+    here, so the caller can fall back to the CPU before the first real frame."""
+    import os
+    import onnxruntime as ort
+    if os.environ.get('ATLAS_AI_DEVICE','').strip().lower()=='cpu':return None
+    if 'DmlExecutionProvider' not in ort.get_available_providers():return None
+    try:
+        from rembg.sessions import sessions_class
+        cls=next(c for c in sessions_class if c.name()==model)
+        opts=ort.SessionOptions()
+        if model.startswith('birefnet'):opts.graph_optimization_level=ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+        session=cls(model,opts,providers=['DmlExecutionProvider','CPUExecutionProvider'])
+        inner=session.inner_session
+        if inner.get_providers()[0]!='DmlExecutionProvider':return None
+        spec=inner.get_inputs()[0]
+        inner.run(None,{spec.name:np.zeros([d if isinstance(d,int) else 1 for d in spec.shape],np.float32)})
+        return session
+    except Exception:
+        return None
+
 @lru_cache(maxsize=2)
 def _rembg_session(model):
-    """Cache the ONNX session: creating it for every batch image is expensive."""
+    """Cache the ONNX session: creating it for every batch image is expensive.
+    Uses the GPU (DirectML) when it works, else the CPU."""
     try:
         from rembg import new_session
     except ImportError as error:
         raise RuntimeError('AI background removal is not installed. Run START.bat to install the updated requirements.') from error
-    return new_session(model)
+    return _gpu_session(model) or new_session(model,providers=['CPUExecutionProvider'])
+
+_loaded_models=set()   # models that have produced a mask (so ai_device never loads one)
+
+def ai_device(engine):
+    """'GPU' or 'CPU' for an AI engine whose model is already loaded, else None."""
+    model=AI_MODELS.get(engine)
+    if model not in _loaded_models:return None
+    return 'GPU' if _rembg_session(model).inner_session.get_providers()[0]=='DmlExecutionProvider' else 'CPU'
 
 def _ai_background_mask(im, engine):
     """Return an AI alpha matte, with a quality and a smaller faster model."""
-    model={'ai_quality':'birefnet-general','ai_fast':'isnet-general-use'}[engine]
+    model=AI_MODELS[engine]
     try:
         from rembg import remove
-        mask=remove(im.convert('RGB'),session=_rembg_session(model),only_mask=True)
+        mask=remove(im.convert('RGB'),session=_rembg_session(model),only_mask=True); _loaded_models.add(model)
     except Exception as error:
         raise RuntimeError(f'AI background model ({model}) could not run: {error}') from error
     if isinstance(mask,bytes): mask=Image.open(io.BytesIO(mask))
